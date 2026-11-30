@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   FileHeart,
   Send,
@@ -18,10 +18,12 @@ import {
   X,
   ShieldCheck,
   Clock,
+  ExternalLink,
 } from "lucide-react";
 import Select, { type StylesConfig } from "react-select";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
+import { getSafeImageUrl } from "@/app/utils/imageUrl";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -43,9 +45,14 @@ interface SuratSakitItem {
   readonly diagnosa: string;
   readonly nama_file: string;
   readonly ukuran_file: string;
-  readonly file_url?: string;
-  readonly status: "Disetujui" | "Menunggu Verifikasi HC" | "Ditolak";
-  readonly tanggal_lapor: string;
+  readonly file_url: string;
+  readonly status: "Disetujui" | "Menunggu Atasan" | "Menunggu HC" | "Ditolak" | string;
+  readonly tanggal_pengajuan: string;
+  readonly nama_atasan?: string | null;
+  readonly jabatan_atasan?: string | null;
+  readonly nama_acc_atasan?: string | null;
+  readonly nama_acc_hc?: string | null;
+  readonly rejected_by?: string | null;
 }
 
 const FASKES_OPTIONS: readonly SelectOption[] = [
@@ -53,23 +60,6 @@ const FASKES_OPTIONS: readonly SelectOption[] = [
   { value: "RS Rujukan", label: "Rumah Sakit Rujukan / Faskes Lanjutan" },
   { value: "Klinik / Puskesmas", label: "Klinik Pratama / Puskesmas BPJS" },
   { value: "Dokter Praktik Mandiri", label: "Dokter Praktik Mandiri Resmi (SIP)" },
-];
-
-const INITIAL_SURAT_SAKIT_HISTORY: readonly SuratSakitItem[] = [
-  {
-    id: "SKD-2026-001",
-    tanggal_mulai: "2026-11-12",
-    tanggal_selesai: "2026-11-13",
-    jumlah_hari: 2,
-    jenis_faskes: "Internal RSU Avisena",
-    nama_faskes: "IGD RSU Avisena Cimahi",
-    nama_dokter: "dr. Hendra Wijaya",
-    diagnosa: "Febris Akut & Observasi Gastritis (Istirahat Medis 2 Hari)",
-    nama_file: "SKD_RSU_Avisena_12Nov2026.pdf",
-    ukuran_file: "420 KB",
-    status: "Disetujui",
-    tanggal_lapor: "2026-11-12",
-  },
 ];
 
 const selectStyles: StylesConfig<SelectOption, false> = {
@@ -107,9 +97,8 @@ const selectStyles: StylesConfig<SelectOption, false> = {
 };
 
 export default function SuratSakitTab() {
-  const [historyList, setHistoryList] = useState<readonly SuratSakitItem[]>(
-    INITIAL_SURAT_SAKIT_HISTORY
-  );
+  const [historyList, setHistoryList] = useState<readonly SuratSakitItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("Semua");
   const [previewItem, setPreviewItem] = useState<SuratSakitItem | null>(null);
 
@@ -137,6 +126,31 @@ export default function SuratSakitTab() {
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const fetchSuratSakitHistory = useCallback(async () => {
+    try {
+      const userString = localStorage.getItem("user");
+      if (!userString) return;
+      const user = JSON.parse(userString);
+      if (!user.karyawan_id) return;
+
+      const res = await fetch(`/api/surat-sakit?karyawan_id=${user.karyawan_id}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data: SuratSakitItem[] = await res.json();
+        setHistoryList(data);
+      }
+    } catch (error) {
+      console.error("Gagal memuat riwayat surat sakit:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSuratSakitHistory();
+  }, [fetchSuratSakitHistory]);
+
   useGSAP(
     () => {
       gsap.fromTo(
@@ -162,10 +176,10 @@ export default function SuratSakitTab() {
     return diffDays;
   }, [formState.tanggal_mulai, formState.tanggal_selesai]);
 
-  const totalHariDisetujui = useMemo(() => {
+  const totalHariTerlapor = useMemo(() => {
     return historyList
-      .filter((item) => item.status === "Disetujui")
-      .reduce((acc, item) => acc + item.jumlah_hari, 0);
+      .filter((item) => item.status !== "Ditolak")
+      .reduce((acc, item) => acc + (Number(item.jumlah_hari) || 0), 0);
   }, [historyList]);
 
   const filteredHistory = useMemo(() => {
@@ -216,8 +230,26 @@ export default function SuratSakitTab() {
       return;
     }
 
+    const userString = localStorage.getItem("user");
+    if (!userString) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Sesi login tidak ditemukan. Silakan masuk kembali.",
+      });
+      return;
+    }
+    const user = JSON.parse(userString);
+    if (!user.karyawan_id) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Akun Anda belum terhubung dengan profil karyawan.",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
+      // 1. Upload berkas SKD ke Mini Server Proxmox (subfolder: uploads/surat-sakit)
       const uploadFormData = new FormData();
       uploadFormData.append("folder", "surat-sakit");
       uploadFormData.append("file", uploadedFile.file);
@@ -229,27 +261,35 @@ export default function SuratSakitTab() {
       const uploadData = await uploadRes.json();
 
       if (!uploadRes.ok || !uploadData.url) {
-        throw new Error(uploadData.message || "Gagal mengunggah berkas ke server storage.");
+        throw new Error(
+          uploadData.message || "Gagal mengunggah berkas SKD ke server storage Proxmox."
+        );
       }
 
-      const todayIso = new Date().toISOString().split("T")[0];
-      const newEntry: SuratSakitItem = {
-        id: `SKD-2026-00${historyList.length + 1}`,
-        tanggal_mulai: formState.tanggal_mulai,
-        tanggal_selesai: formState.tanggal_selesai,
-        jumlah_hari: durasiHari,
-        jenis_faskes: formState.jenis_faskes,
-        nama_faskes: formState.nama_faskes.trim() || "RSU Avisena Cimahi",
-        nama_dokter: formState.nama_dokter.trim() || "Dokter Pemeriksa",
-        diagnosa: formState.diagnosa.trim(),
-        nama_file: uploadedFile.name,
-        ukuran_file: uploadedFile.sizeLabel,
-        file_url: uploadData.url,
-        status: "Menunggu Verifikasi HC",
-        tanggal_lapor: todayIso,
-      };
+      // 2. Simpan data laporan Surat Sakit beserta URL berkas Proxmox ke tabel pengajuan_surat_sakit
+      const saveRes = await fetch("/api/surat-sakit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          karyawan_id: user.karyawan_id,
+          jenis_faskes: formState.jenis_faskes,
+          nama_faskes: formState.nama_faskes,
+          nama_dokter: formState.nama_dokter,
+          tanggal_mulai: formState.tanggal_mulai,
+          tanggal_selesai: formState.tanggal_selesai,
+          jumlah_hari: durasiHari,
+          diagnosa: formState.diagnosa,
+          file_url: uploadData.url,
+          nama_file: uploadedFile.name,
+          ukuran_file: uploadedFile.sizeLabel,
+        }),
+      });
 
-      setHistoryList((prev) => [newEntry, ...prev]);
+      const saveData = await saveRes.json();
+      if (!saveRes.ok) {
+        throw new Error(saveData.message || "Gagal menyimpan laporan surat sakit.");
+      }
+
       setFormState({
         jenis_faskes: FASKES_OPTIONS[0].value,
         nama_faskes: "",
@@ -262,18 +302,26 @@ export default function SuratSakitTab() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
+
+      await fetchSuratSakitHistory();
+
       setFeedbackMsg({
         type: "success",
-        text: "Berkas SKD berhasil diunggah ke folder uploads/surat-sakit di Proxmox.",
+        text: "Surat Sakit berhasil dikirim! Jadwal Anda pada tanggal tersebut telah otomatis diplot sebagai Sakit dan menunggu ACC Atasan Langsung.",
       });
     } catch (err) {
       setFeedbackMsg({
         type: "error",
-        text: err instanceof Error ? err.message : "Gagal mengunggah berkas SKD.",
+        text: err instanceof Error ? err.message : "Gagal mengirim laporan surat sakit.",
       });
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const isImageFile = (fileNameOrUrl?: string) => {
+    if (!fileNameOrUrl) return false;
+    return /\.(jpg|jpeg|png|webp|gif)$/i.test(fileNameOrUrl);
   };
 
   return (
@@ -288,12 +336,12 @@ export default function SuratSakitTab() {
                 <span>Pelaporan &amp; Unggah Surat Keterangan Sakit</span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
-                Lampirkan Surat Keterangan Dokter (SKD) resmi agar status kehadiran tercatat sebagai Izin Sakit Resmi dan tidak memotong kuota Cuti Tahunan.
+                Saat dikirim, jadwal dinas Anda pada tanggal sakit otomatis terplot sebagai <strong>Sakit</strong> di absensi. Persetujuan cukup <strong>1 level Atasan Langsung</strong> dan diketahui oleh <strong>HC</strong>.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-primary border border-blue-200/70 text-[11px] font-bold shrink-0 self-start sm:self-center">
               <ShieldCheck size={14} />
-              <span>Tidak Memotong Kuota Cuti</span>
+              <span>Auto-Plot Sakit &amp; 1-Level ACC</span>
             </span>
           </div>
 
@@ -476,7 +524,7 @@ export default function SuratSakitTab() {
                       Klik untuk memilih berkas Surat Sakit
                     </p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Pastikan tanggal istirahat, tanda tangan dokter, dan stempel faskes terlihat jelas
+                      Berkas akan disimpan ke folder khusus <span className="font-mono font-semibold">uploads/surat-sakit</span>
                     </p>
                   </div>
                 </label>
@@ -491,7 +539,7 @@ export default function SuratSakitTab() {
                         {uploadedFile.name}
                       </p>
                       <p className="text-[11px] font-mono tabular-nums text-emerald-700 font-semibold">
-                        Siap dilampirkan • {uploadedFile.sizeLabel}
+                        Siap diunggah ke Proxmox • {uploadedFile.sizeLabel}
                       </p>
                     </div>
                   </div>
@@ -519,7 +567,7 @@ export default function SuratSakitTab() {
               {isSubmitting ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>Mengunggah Laporan Surat Sakit...</span>
+                  <span>Mengunggah Berkas &amp; Menyimpan Laporan...</span>
                 </>
               ) : (
                 <>
@@ -541,16 +589,20 @@ export default function SuratSakitTab() {
               <FileHeart size={16} />
             </div>
             <h3 className="text-xs font-bold text-blue-100 uppercase tracking-wider">
-              Akumulasi Izin Sakit (Cut-Off 26–25)
+              Akumulasi Izin Sakit Terlapor
             </h3>
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="text-5xl font-bold font-mono leading-none tracking-tight tabular-nums text-white">
-              {totalHariDisetujui < 10 ? `0${totalHariDisetujui}` : totalHariDisetujui}
-            </span>
+            {isLoading ? (
+              <div className="h-12 w-20 bg-white/10 rounded animate-pulse" />
+            ) : (
+              <span className="text-5xl font-bold font-mono leading-none tracking-tight tabular-nums text-white">
+                {totalHariTerlapor < 10 ? `0${totalHariTerlapor}` : totalHariTerlapor}
+              </span>
+            )}
             <span className="text-sm font-bold text-blue-200 uppercase tracking-wider">
-              Hari Disetujui
+              Hari Istirahat
             </span>
           </div>
 
@@ -585,7 +637,11 @@ export default function SuratSakitTab() {
           </div>
 
           <div className="space-y-3.5 max-h-[460px] overflow-y-auto pr-1">
-            {filteredHistory.length === 0 ? (
+            {isLoading ? (
+              Array.from({ length: 2 }).map((_, idx) => (
+                <div key={idx} className="h-24 bg-slate-50 rounded-xl animate-pulse" />
+              ))
+            ) : filteredHistory.length === 0 ? (
               <div className="text-center py-10 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                 <FileHeart size={28} className="text-slate-300 mx-auto mb-2" />
                 <p className="text-xs font-bold text-slate-400">
@@ -601,7 +657,7 @@ export default function SuratSakitTab() {
                   <div className="flex justify-between items-start gap-2">
                     <div>
                       <span className="text-[10px] font-mono font-bold text-slate-400 tabular-nums">
-                        {item.id}
+                        {item.jenis_faskes}
                       </span>
                       <p className="text-xs font-bold text-slate-900 font-mono tabular-nums">
                         {new Date(item.tanggal_mulai).toLocaleDateString("id-ID", {
@@ -630,7 +686,7 @@ export default function SuratSakitTab() {
                     </span>
                   </div>
 
-                  <div className="text-[11px] text-slate-600 space-y-0.5">
+                  <div className="text-[11px] text-slate-600 space-y-1">
                     <p className="font-bold text-primary flex items-center gap-1.5">
                       <Stethoscope size={12} />
                       <span>
@@ -640,11 +696,30 @@ export default function SuratSakitTab() {
                     <p className="text-slate-600 line-clamp-2 bg-slate-50 p-2 rounded-lg border border-slate-100 mt-1">
                       &quot;{item.diagnosa}&quot;
                     </p>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 font-bold">
+                        ✓ Terplot Sakit di Jadwal
+                      </span>
+                      {item.nama_acc_atasan ? (
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-primary border border-blue-200/70 font-semibold">
+                          ACC Atasan: {item.nama_acc_atasan}
+                        </span>
+                      ) : item.nama_atasan ? (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">
+                          Atasan (1 Level): {item.nama_atasan}
+                        </span>
+                      ) : null}
+                      {item.nama_acc_hc && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 font-semibold">
+                          Diketahui HC: {item.nama_acc_hc}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-1 flex items-center justify-between gap-2 border-t border-slate-100">
                     <span className="text-[10px] font-mono text-slate-400 truncate">
-                      📎 {item.nama_file}
+                      📎 {item.nama_file || "Berkas SKD"}
                     </span>
                     <button
                       type="button"
@@ -652,7 +727,7 @@ export default function SuratSakitTab() {
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline shrink-0"
                     >
                       <Eye size={12} />
-                      <span>Detail SKD</span>
+                      <span>Lihat Berkas SKD</span>
                     </button>
                   </div>
                 </div>
@@ -662,10 +737,10 @@ export default function SuratSakitTab() {
         </div>
       </div>
 
-      {/* Modal Preview Detail Surat Keterangan Dokter */}
+      {/* Modal Preview Detail & Lampiran Berkas Surat Keterangan Dokter */}
       {previewItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 text-primary flex items-center justify-center">
@@ -676,7 +751,7 @@ export default function SuratSakitTab() {
                     Detail Surat Keterangan Dokter
                   </h4>
                   <p className="text-[11px] font-mono text-slate-400 tabular-nums">
-                    {previewItem.id} • Dilaporkan {previewItem.tanggal_lapor}
+                    Dilaporkan: {previewItem.tanggal_pengajuan} • {previewItem.status}
                   </p>
                 </div>
               </div>
@@ -734,21 +809,40 @@ export default function SuratSakitTab() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-xl bg-blue-50/60 border border-blue-200/70">
+              {/* Pratinjau Gambar Langsung jika File adalah Gambar (JPG/PNG) */}
+              {previewItem.file_url && isImageFile(previewItem.file_url) && (
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 max-h-64 flex items-center justify-center">
+                  <img
+                    src={getSafeImageUrl(previewItem.file_url)}
+                    alt="Lampiran Surat Sakit"
+                    className="max-h-64 w-auto object-contain"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between p-3 rounded-xl bg-blue-50/60 border border-blue-200/70 gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileText size={18} className="text-primary shrink-0" />
                   <div className="min-w-0">
                     <p className="font-bold text-slate-800 truncate">
-                      {previewItem.nama_file}
+                      {previewItem.nama_file || "Berkas_SKD"}
                     </p>
-                    <p className="text-[10px] font-mono text-slate-500">
-                      Ukuran berkas: {previewItem.ukuran_file}
+                    <p className="text-[10px] font-mono text-slate-500 truncate">
+                      Ukuran: {previewItem.ukuran_file || "-"} • Proxmox (uploads/surat-sakit)
                     </p>
                   </div>
                 </div>
-                <span className="badge badge-sm bg-primary text-white border-0 font-bold text-[10px]">
-                  Lampiran Tersimpan
-                </span>
+                {previewItem.file_url && (
+                  <a
+                    href={getSafeImageUrl(previewItem.file_url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-dark text-white font-bold text-[11px] shrink-0 transition-colors"
+                  >
+                    <span>Buka Berkas</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
               </div>
             </div>
 
