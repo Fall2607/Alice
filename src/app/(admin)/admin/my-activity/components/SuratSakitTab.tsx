@@ -43,6 +43,7 @@ interface SuratSakitItem {
   readonly diagnosa: string;
   readonly nama_file: string;
   readonly ukuran_file: string;
+  readonly file_url?: string;
   readonly status: "Disetujui" | "Menunggu Verifikasi HC" | "Ditolak";
   readonly tanggal_lapor: string;
 }
@@ -122,6 +123,7 @@ export default function SuratSakitTab() {
   });
 
   const [uploadedFile, setUploadedFile] = useState<{
+    readonly file: File;
     readonly name: string;
     readonly sizeLabel: string;
   } | null>(null);
@@ -176,17 +178,25 @@ export default function SuratSakitTab() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Ukuran berkas Surat Keterangan Dokter maksimal 5 MB.",
+      });
+      return;
+    }
     const sizeKB = Math.max(1, Math.round(file.size / 1024));
     const sizeLabel =
       sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
     setUploadedFile({
+      file,
       name: file.name,
       sizeLabel,
     });
     setFeedbackMsg(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedbackMsg(null);
 
@@ -207,7 +217,21 @@ export default function SuratSakitTab() {
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      const uploadFormData = new FormData();
+      uploadFormData.append("folder", "surat-sakit");
+      uploadFormData.append("file", uploadedFile.file);
+
+      const uploadRes = await fetch("/api/upload?folder=surat-sakit", {
+        method: "POST",
+        body: uploadFormData,
+      });
+      const uploadData = await uploadRes.json();
+
+      if (!uploadRes.ok || !uploadData.url) {
+        throw new Error(uploadData.message || "Gagal mengunggah berkas ke server storage.");
+      }
+
       const todayIso = new Date().toISOString().split("T")[0];
       const newEntry: SuratSakitItem = {
         id: `SKD-2026-00${historyList.length + 1}`,
@@ -220,6 +244,7 @@ export default function SuratSakitTab() {
         diagnosa: formState.diagnosa.trim(),
         nama_file: uploadedFile.name,
         ukuran_file: uploadedFile.sizeLabel,
+        file_url: uploadData.url,
         status: "Menunggu Verifikasi HC",
         tanggal_lapor: todayIso,
       };
@@ -237,12 +262,18 @@ export default function SuratSakitTab() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-      setIsSubmitting(false);
       setFeedbackMsg({
         type: "success",
-        text: "Laporan surat sakit berhasil ditambahkan ke daftar pengajuan (Simulasi UI).",
+        text: "Berkas SKD berhasil diunggah ke folder uploads/surat-sakit di Proxmox.",
       });
-    }, 450);
+    } catch (err) {
+      setFeedbackMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Gagal mengunggah berkas SKD.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

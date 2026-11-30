@@ -282,9 +282,10 @@ export default function EmployeeCompleteProfileSection({
     setUploadingKey(targetKey);
     try {
       const formData = new FormData();
+      formData.append("folder", "karyawan");
       formData.append("file", file);
 
-      const res = await fetch("/api/upload", {
+      const res = await fetch("/api/upload?folder=karyawan", {
         method: "POST",
         body: formData,
       });

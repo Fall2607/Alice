@@ -95,10 +95,11 @@ export default function Step6Page() {
                 setLoadingText(`Mengupload ${key.toUpperCase()}...`);
                 
                 const formData = new FormData();
+                formData.append("folder", "pelamar");
                 formData.append("file", file);
                 formData.append("type", key);
 
-                const uploadRes = await fetch("/api/upload", { method: "POST", body: formData });
+                const uploadRes = await fetch("/api/upload?folder=pelamar", { method: "POST", body: formData });
 
                 if (!uploadRes.ok) {
                     console.error(`Gagal upload ${key}`);
@@ -119,10 +120,11 @@ export default function Step6Page() {
                 if (doc.file) {
                     setLoadingText(`Mengupload ${doc.name}...`);
                     const formData = new FormData();
+                    formData.append("folder", "pelamar");
                     formData.append("file", doc.file);
                     formData.append("type", "other");
 
-                    const uploadRes = await fetch("/api/upload", { method: "POST", body: formData });
+                    const uploadRes = await fetch("/api/upload?folder=pelamar", { method: "POST", body: formData });
                     
                     if (uploadRes.ok) {
                         const uploadData = await uploadRes.json();
