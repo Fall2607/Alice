@@ -36,6 +36,7 @@ import EmployeeCompleteProfileSection from "@/app/components/admin/EmployeeCompl
 type FormOption = { value: string; label: string };
 
 type SipStatus = "expired" | "expiring_soon" | "safe" | "none";
+type ContractStatus = "expired" | "expiring_soon" | "safe" | "none";
 
 interface Karyawan {
   id: string; // UUID Primary Key
@@ -51,6 +52,7 @@ interface Karyawan {
   jenis_kelamin: string;
   alamat?: string;
   tanggal_masuk?: string;
+  tanggal_habis_kontrak?: string | null;
   status_kepegawaian: string;
   gaji_pokok?: number;
   jabatan_id?: string; // UUID
@@ -59,6 +61,7 @@ interface Karyawan {
   atasan_id?: string;
   nama_atasan?: string;
   sipStatus?: SipStatus;
+  contractStatus?: ContractStatus;
   has_face_descriptor?: boolean;
   rekening_bsi?: string;
   alamat_domisili?: string;
@@ -94,6 +97,81 @@ const getSipStatus = (sipDate: string | null | undefined): SipStatus => {
   if (expiry < today) return "expired";
   if (expiry >= today && expiry <= threeMonthsFromNow) return "expiring_soon";
   return "safe";
+};
+
+const parseLocalDate = (dateStr: string | null | undefined): Date | null => {
+  if (!dateStr) return null;
+  const dateOnly = dateStr.split("T")[0];
+  const parts = dateOnly.split("-").map(Number);
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  const fallback = new Date(dateStr);
+  return isNaN(fallback.getTime()) ? null : fallback;
+};
+
+const getContractStatus = (contractDate: string | null | undefined): ContractStatus => {
+  const expiry = parseLocalDate(contractDate);
+  if (!expiry) return "none";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const thirtyDaysFromNow = new Date(today);
+  thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
+  expiry.setHours(0, 0, 0, 0);
+  if (expiry < today) return "expired";
+  if (expiry <= thirtyDaysFromNow) return "expiring_soon";
+  return "safe";
+};
+
+const formatContractDate = (
+  contractDate: string | null | undefined,
+  monthFormat: "short" | "long" = "short"
+): string => {
+  const parsed = parseLocalDate(contractDate);
+  if (!parsed) return "-";
+  return parsed.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: monthFormat,
+    year: "numeric",
+  });
+};
+
+const ContractExpiryCell = ({
+  date,
+  status,
+}: {
+  date?: string | null;
+  status?: ContractStatus;
+}) => {
+  if (!date) {
+    return <span className="font-mono text-slate-400">-</span>;
+  }
+
+  return (
+    <div className="flex items-center gap-2 font-mono tabular-nums">
+      <span
+        className={`text-xs font-semibold ${
+          status === "expired"
+            ? "text-rose-700 font-bold"
+            : status === "expiring_soon"
+              ? "text-amber-700 font-bold"
+              : "text-slate-700"
+        }`}
+      >
+        {formatContractDate(date, "short")}
+      </span>
+      {status === "expired" && (
+        <span className="px-2 py-0.5 text-[10px] font-bold font-sans rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+          Habis
+        </span>
+      )}
+      {status === "expiring_soon" && (
+        <span className="px-2 py-0.5 text-[10px] font-bold font-sans rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+          ≤ 30 Hari
+        </span>
+      )}
+    </div>
+  );
 };
 
 const StatusBadge = ({ status }: { status: string }) => {
@@ -226,6 +304,7 @@ export default function EmployeeManagementPage() {
       .map((emp) => ({
         ...emp,
         sipStatus: getSipStatus(emp.masa_berlaku_sip),
+        contractStatus: getContractStatus(emp.tanggal_habis_kontrak),
       }));
   }, [
     employeeList,
@@ -580,6 +659,7 @@ export default function EmployeeManagementPage() {
                     <th scope="col" className="px-6 py-3.5">Profesi & Jabatan</th>
                     <th scope="col" className="px-6 py-3.5">Departemen</th>
                     <th scope="col" className="px-6 py-3.5">Status</th>
+                    <th scope="col" className="px-6 py-3.5">Habis Kontrak</th>
                     <th scope="col" className="px-6 py-3.5">Masa Berlaku SIP</th>
                     <th scope="col" className="px-6 py-3.5 text-center">Aksi</th>
                   </tr>
@@ -642,6 +722,14 @@ export default function EmployeeManagementPage() {
                         {/* Status */}
                         <td className="px-6 py-4">
                           <StatusBadge status={emp.status_kepegawaian} />
+                        </td>
+
+                        {/* Tanggal Habis Kontrak */}
+                        <td className="px-6 py-4">
+                          <ContractExpiryCell
+                            date={emp.tanggal_habis_kontrak}
+                            status={emp.contractStatus}
+                          />
                         </td>
 
                         {/* Masa Berlaku SIP */}
@@ -724,6 +812,7 @@ export default function EmployeeManagementPage() {
                   <th scope="col" className="px-6 py-3.5">Profesi & Jabatan</th>
                   <th scope="col" className="px-6 py-3.5">Departemen</th>
                   <th scope="col" className="px-6 py-3.5">Status Kepegawaian</th>
+                  <th scope="col" className="px-6 py-3.5">Habis Kontrak</th>
                   <th scope="col" className="px-6 py-3.5">Biometrik Presensi</th>
                   <th scope="col" className="px-6 py-3.5 text-center">Aksi</th>
                 </tr>
@@ -731,7 +820,7 @@ export default function EmployeeManagementPage() {
               <tbody className="divide-y divide-slate-100">
                 {isLoading && (
                   <tr>
-                    <td colSpan={6} className="text-center p-12">
+                    <td colSpan={7} className="text-center p-12">
                       <Loader2 className="animate-spin h-8 w-8 text-primary mx-auto mb-2" />
                       <p className="text-xs font-bold text-slate-500">
                         Memuat data pegawai...
@@ -741,7 +830,7 @@ export default function EmployeeManagementPage() {
                 )}
                 {!isLoading && error && (
                   <tr>
-                    <td colSpan={6} className="text-center p-12 text-rose-500">
+                    <td colSpan={7} className="text-center p-12 text-rose-500">
                       <AlertTriangle className="mx-auto mb-2" size={24} />
                       <p className="text-xs font-bold">{error}</p>
                     </td>
@@ -803,6 +892,14 @@ export default function EmployeeManagementPage() {
                           <StatusBadge status={employee.status_kepegawaian} />
                         </td>
 
+                        {/* Kolom Tanggal Habis Kontrak */}
+                        <td className="px-6 py-4">
+                          <ContractExpiryCell
+                            date={employee.tanggal_habis_kontrak}
+                            status={employee.contractStatus}
+                          />
+                        </td>
+
                         {/* Kolom Status Biometrik Wajah */}
                         <td className="px-6 py-4">
                           {employee.has_face_descriptor ? (
@@ -856,7 +953,7 @@ export default function EmployeeManagementPage() {
                   })}
                 {!isLoading && !error && currentItems.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="text-center p-12">
+                    <td colSpan={7} className="text-center p-12">
                       <Info className="mx-auto mb-2 text-slate-300" size={32} />
                       <p className="text-xs font-bold text-slate-500">
                         Tidak ada data pegawai yang sesuai dengan filter pencarian.
@@ -1022,6 +1119,32 @@ export default function EmployeeManagementPage() {
                           })
                         : "-"}
                     </span>
+                  </div>
+                  <div className="flex justify-between items-start gap-2">
+                    <span className="text-slate-500 font-medium">Habis Kontrak</span>
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <span
+                        className={`font-semibold ${
+                          selectedEmployee.contractStatus === "expired"
+                            ? "text-rose-700 font-bold"
+                            : selectedEmployee.contractStatus === "expiring_soon"
+                              ? "text-amber-700 font-bold"
+                              : "text-slate-900"
+                        }`}
+                      >
+                        {formatContractDate(selectedEmployee.tanggal_habis_kontrak, "long")}
+                      </span>
+                      {selectedEmployee.contractStatus === "expired" && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold font-sans rounded-full bg-rose-100 text-rose-800">
+                          Habis
+                        </span>
+                      )}
+                      {selectedEmployee.contractStatus === "expiring_soon" && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold font-sans rounded-full bg-amber-100 text-amber-800">
+                          ≤ 30 Hari
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

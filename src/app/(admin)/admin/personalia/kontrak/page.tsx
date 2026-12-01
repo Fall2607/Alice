@@ -9,16 +9,18 @@ if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
 }
 import {
-  MOCK_KARYAWAN_KONTRAK,
   KaryawanKontrakItem,
-  getNormaColorBadge,
 } from "@/app/data/penilaianKinerjaData";
 import FormPenilaianKinerjaView, {
   FormAssessmentData,
 } from "@/app/components/admin/FormPenilaianKinerjaView";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
 import Pagination from "@/app/components/admin/Pagination";
-import { showSuccessToast, showInfoToast } from "@/app/components/admin/Alert";
+import {
+  showSuccessToast,
+  showInfoToast,
+  showErrorToast,
+} from "@/app/components/admin/Alert";
 import {
   FileSignature,
   Search,
@@ -33,11 +35,8 @@ import {
   AlertTriangle,
   RotateCcw,
   Calendar,
-  Layers,
-  Sparkles,
-  Users,
-  Building2,
   FileText,
+  Loader2,
 } from "lucide-react";
 
 type FormOption = { value: string; label: string };
@@ -46,7 +45,9 @@ const LEVEL_OPTIONS: FormOption[] = [
   { value: "all", label: "Semua Level" },
   { value: "Staff", label: "Staff (Penilai: Koordinator)" },
   { value: "Koordinator", label: "Koordinator (Penilai: SPV)" },
+  { value: "Kanit", label: "Kanit / Kepala Unit" },
   { value: "SPV", label: "SPV (Penilai: Direktur)" },
+  { value: "Manager", label: "Manager / Kabid / Direktur" },
 ];
 
 const STATUS_OPTIONS: FormOption[] = [
@@ -57,10 +58,48 @@ const STATUS_OPTIONS: FormOption[] = [
 ];
 
 const URGENCY_OPTIONS: FormOption[] = [
-  { value: "all", label: "Semua Sisa Waktu" },
-  { value: "LE_30", label: "≤ 30 Hari (Kritis)" },
-  { value: "LE_60", label: "≤ 60 Hari" },
+  { value: "all", label: "Semua Status Kontrak" },
+  { value: "EXPIRED", label: "Sudah Habis Kontrak" },
+  { value: "UPCOMING", label: "Akan Habis (≤ 1 Bulan)" },
 ];
+
+function parseLocalDate(dateStr: string | null | undefined): Date | null {
+  if (!dateStr) return null;
+  const dateOnly = dateStr.split("T")[0];
+  const parts = dateOnly.split("-").map(Number);
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  return null;
+}
+
+function formatTanggalKontrak(dateStr: string | null | undefined): string {
+  const parsed = parseLocalDate(dateStr);
+  if (!parsed) return "-";
+  return parsed.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatSisaHariText(sisaHari: number): string {
+  if (sisaHari < 0) return `lewat ${Math.abs(sisaHari)} hari`;
+  if (sisaHari === 0) return "habis hari ini";
+  return `${sisaHari} hari lagi`;
+}
+
+function isHCOrAdminRole(role?: string | null): boolean {
+  const userRole = (role || "").toLowerCase().trim();
+  return (
+    userRole === "admin" ||
+    userRole === "superadmin" ||
+    userRole.includes("admin") ||
+    userRole.includes("hrd") ||
+    userRole === "hc" ||
+    userRole === "human capital"
+  );
+}
 
 const getInitials = (name: string): string => {
   if (!name) return "??";
@@ -70,8 +109,9 @@ const getInitials = (name: string): string => {
 };
 
 export default function KontrakPegawaiPage() {
-  const [karyawanList, setKaryawanList] =
-    useState<readonly KaryawanKontrakItem[]>(MOCK_KARYAWAN_KONTRAK);
+  const [karyawanList, setKaryawanList] = useState<readonly KaryawanKontrakItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedLevel, setSelectedLevel] = useState<FormOption | null>(null);
@@ -95,6 +135,73 @@ export default function KontrakPegawaiPage() {
 
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const fetchKontrakData = async () => {
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        let isHCAdmin = false;
+        let karyawanId = "";
+        try {
+          const userStr = localStorage.getItem("user");
+          if (userStr) {
+            const parsedUser = JSON.parse(userStr) as {
+              role?: string;
+              karyawan_id?: string;
+            };
+            isHCAdmin = isHCOrAdminRole(parsedUser?.role);
+            karyawanId = parsedUser?.karyawan_id || "";
+          }
+        } catch {
+          isHCAdmin = false;
+          karyawanId = "";
+        }
+
+        if (!isHCAdmin && !karyawanId) {
+          if (!isCancelled) {
+            setKaryawanList([]);
+            setIsLoading(false);
+          }
+          return;
+        }
+
+        const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+        const url = isHCAdmin
+          ? `${apiBase}/karyawan/kontrak`
+          : `${apiBase}/karyawan/kontrak?superior_id=${encodeURIComponent(karyawanId)}`;
+
+        const res = await fetch(url, {
+          cache: "no-store",
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload?.message || "Gagal memuat data kontrak pegawai.");
+        }
+        if (!isCancelled) {
+          setKaryawanList(Array.isArray(payload) ? payload : []);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Gagal memuat data kontrak pegawai.";
+        if (!isCancelled) {
+          setLoadError(msg);
+          showErrorToast(msg);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchKontrakData();
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   // GSAP: Animasi entrance halus saat halaman pertama kali dimuat
   useGSAP(
@@ -146,7 +253,7 @@ export default function KontrakPegawaiPage() {
   // Overall Statistics for KPI Ribbon
   const stats = useMemo(() => {
     const total = karyawanList.length;
-    const criticalCount = karyawanList.filter((k) => k.sisa_hari <= 30).length;
+    const expiredCount = karyawanList.filter((k) => k.sisa_hari < 0).length;
     const waitingCount = karyawanList.filter(
       (k) => k.statusPenilaian === "MENUNGGU_PENILAIAN"
     ).length;
@@ -157,14 +264,14 @@ export default function KontrakPegawaiPage() {
 
     return {
       total,
-      criticalCount,
+      expiredCount,
       waitingCount,
       doneCount,
       unassignedCount,
     };
   }, [karyawanList]);
 
-  // Filter dan sort dari sisa kontrak paling dekat ke paling lama (ascending)
+  // Filter dan sort dari tanggal habis kontrak paling awal (ascending)
   const sortedAndFilteredList = useMemo(() => {
     return karyawanList
       .filter((k) => {
@@ -191,10 +298,10 @@ export default function KontrakPegawaiPage() {
           return false;
         }
 
-        if (selectedUrgency && selectedUrgency.value === "LE_30" && k.sisa_hari > 30) {
+        if (selectedUrgency && selectedUrgency.value === "EXPIRED" && k.sisa_hari >= 0) {
           return false;
         }
-        if (selectedUrgency && selectedUrgency.value === "LE_60" && k.sisa_hari > 60) {
+        if (selectedUrgency && selectedUrgency.value === "UPCOMING" && k.sisa_hari < 0) {
           return false;
         }
 
@@ -347,7 +454,7 @@ export default function KontrakPegawaiPage() {
             Monitoring Masa Kontrak Pegawai (PKWT)
           </h1>
           <p className="text-slate-500 font-medium text-sm mt-1 max-w-2xl">
-            Daftar pegawai dengan masa kontrak yang berakhir dalam 90 hari ke depan, diurutkan dari sisa masa kontrak terdekat.
+            Daftar pegawai dengan masa kontrak yang sudah berakhir dan yang akan berakhir dalam 1 bulan ke depan, diurutkan dari tanggal habis kontrak paling awal.
           </p>
         </div>
 
@@ -380,7 +487,7 @@ export default function KontrakPegawaiPage() {
             <p className="text-xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
               {stats.total} <span className="text-xs font-semibold text-slate-400 font-sans">Pegawai</span>
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">Sisa ≤ 90 hari ke depan</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">Habis &amp; &le; 1 bulan ke depan</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold">
             <Calendar size={20} />
@@ -389,11 +496,11 @@ export default function KontrakPegawaiPage() {
 
         <div className="kontrak-kpi-card bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Kritis (≤ 30 Hari)</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Sudah Habis Kontrak</p>
             <p className="text-xl font-black text-rose-600 font-mono tabular-nums mt-0.5">
-              {stats.criticalCount} <span className="text-xs font-semibold text-rose-400 font-sans">Pegawai</span>
+              {stats.expiredCount} <span className="text-xs font-semibold text-rose-400 font-sans">Pegawai</span>
             </p>
-            <p className="text-[10px] text-rose-600 font-medium mt-0.5">Prioritas evaluasi mendesak</p>
+            <p className="text-[10px] text-rose-600 font-medium mt-0.5">Perlu keputusan perpanjangan</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
             <AlertTriangle size={20} />
@@ -542,27 +649,48 @@ export default function KontrakPegawaiPage() {
                 </th>
                 <th scope="col" className="px-6 py-3.5 text-white">Nama Pegawai</th>
                 <th scope="col" className="px-6 py-3.5 text-white">Level &amp; Jabatan</th>
-                <th scope="col" className="px-6 py-3.5 text-white">Sisa Masa Kontrak</th>
+                <th scope="col" className="px-6 py-3.5 text-white">Status Masa Kontrak</th>
                 <th scope="col" className="px-6 py-3.5 text-white">Atasan Penilai</th>
                 <th scope="col" className="px-6 py-3.5 text-center text-white">Status Evaluasi</th>
                 <th scope="col" className="px-6 py-3.5 text-center text-white">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {currentItems.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-16 text-slate-500 space-y-2">
+                    <Loader2 className="animate-spin h-8 w-8 text-primary mx-auto" />
+                    <p className="text-xs font-bold">Memuat data kontrak pegawai...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-16 text-rose-600 space-y-2">
+                    <AlertTriangle size={32} className="mx-auto" />
+                    <p className="text-xs font-bold">{loadError}</p>
+                  </td>
+                </tr>
+              ) : currentItems.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-16 text-slate-400 space-y-2">
                     <FileText size={36} className="mx-auto text-slate-300" />
-                    <p className="font-bold text-slate-700">Tidak ada data pegawai yang sesuai</p>
-                    <p className="text-xs text-slate-400">
-                      Ubah kata kunci pencarian atau sesuaikan filter di atas.
+                    <p className="font-bold text-slate-700">
+                      {karyawanList.length === 0
+                        ? "Tidak ada kontrak pegawai yang habis atau akan habis dalam 1 bulan ke depan."
+                        : "Tidak ada data pegawai yang sesuai"}
                     </p>
+                    {karyawanList.length > 0 && (
+                      <p className="text-xs text-slate-400">
+                        Ubah kata kunci pencarian atau sesuaikan filter di atas.
+                      </p>
+                    )}
                   </td>
                 </tr>
               ) : (
                 currentItems.map((employee) => {
                   const isSelected = selectedIds.includes(employee.id);
-                  const isUrgent = employee.sisa_hari <= 30;
+                  const isExpired = employee.sisa_hari < 0;
+                  const isToday = employee.sisa_hari === 0;
                   const initials = getInitials(employee.nama_lengkap);
 
                   return (
@@ -624,26 +752,27 @@ export default function KontrakPegawaiPage() {
                         </div>
                       </td>
 
-                      {/* Sisa Masa Kontrak */}
+                      {/* Status Masa Kontrak */}
                       <td className="px-6 py-4 font-mono tabular-nums">
                         <div className="flex items-center gap-2">
-                          {isUrgent ? (
+                          {isExpired ? (
                             <span className="badge badge-error badge-sm text-white font-black font-mono tabular-nums shadow-2xs gap-1">
                               <AlertTriangle size={11} />
-                              {employee.sisa_hari} Hari Lagi
+                              Lewat {Math.abs(employee.sisa_hari)} Hari
                             </span>
-                          ) : employee.sisa_hari <= 60 ? (
-                            <span className="badge badge-warning badge-sm text-slate-900 font-bold font-mono tabular-nums shadow-2xs">
-                              {employee.sisa_hari} Hari Lagi
+                          ) : isToday ? (
+                            <span className="badge badge-error badge-sm text-white font-black font-mono tabular-nums shadow-2xs gap-1">
+                              <AlertTriangle size={11} />
+                              Habis Hari Ini
                             </span>
                           ) : (
-                            <span className="badge badge-ghost badge-sm text-slate-700 font-bold font-mono tabular-nums">
+                            <span className="badge badge-warning badge-sm text-slate-900 font-bold font-mono tabular-nums shadow-2xs">
                               {employee.sisa_hari} Hari Lagi
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-1">
-                          s/d {employee.tgl_selesai_kontrak}
+                          s/d {formatTanggalKontrak(employee.tgl_selesai_kontrak)}
                         </p>
                       </td>
 
@@ -790,7 +919,10 @@ export default function KontrakPegawaiPage() {
                 <div>
                   <span className="text-slate-400 w-16 inline-block">Penerima:</span>
                   <span className="font-semibold text-slate-800">
-                    {blastModalData.items.map((it) => it.penilai.email).join(", ")}
+                    {blastModalData.items
+                      .map((it) => it.penilai.email)
+                      .filter(Boolean)
+                      .join(", ") || "Email atasan belum terdaftar"}
                   </span>
                 </div>
                 <div>
@@ -821,9 +953,9 @@ export default function KontrakPegawaiPage() {
                   <ul className="list-disc list-inside space-y-1 text-slate-600">
                     {blastModalData.items.map((it) => (
                       <li key={it.id}>
-                        <strong>{it.nama_lengkap}</strong> ({it.jabatan} - {it.unit}) &mdash; Sisa:{" "}
+                        <strong>{it.nama_lengkap}</strong> ({it.jabatan} - {it.unit}) &mdash; Status:{" "}
                         <span className="text-rose-600 font-bold font-mono tabular-nums">
-                          {it.sisa_hari} hari
+                          {formatSisaHariText(it.sisa_hari)}
                         </span>
                       </li>
                     ))}

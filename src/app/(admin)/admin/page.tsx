@@ -29,6 +29,7 @@ import {
   ChevronRight,
   Sparkles,
 } from "lucide-react";
+import type { KaryawanKontrakItem } from "@/app/data/penilaianKinerjaData";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -166,6 +167,10 @@ export default function DashboardAdminPage() {
   const [pendingLeaves, setPendingLeaves] = useState<PendingCutiItem[]>([]);
   const [isLoadingLeaves, setIsLoadingLeaves] = useState(true);
 
+  // Data Kontrak Pegawai (Untuk HC/Admin & Leader, scoped by hierarchy)
+  const [kontrakAlerts, setKontrakAlerts] = useState<KaryawanKontrakItem[]>([]);
+  const [isLoadingKontrak, setIsLoadingKontrak] = useState(true);
+
   // Data Mandiri Pribadi (Untuk Staff & Leader)
   const [personalAbsensi, setPersonalAbsensi] = useState<PersonalAbsensiItem[]>([]);
   const [personalCuti, setPersonalCuti] = useState<PersonalCutiItem[]>([]);
@@ -301,6 +306,43 @@ export default function DashboardAdminPage() {
     };
 
     fetchLeaves();
+  }, [user, isHCAdmin]);
+
+  // Fetch Kontrak Pegawai sesuai hierarki atasan-bawahan (HC lihat semua, SPV lihat unit s/d staff, Koor lihat staff)
+  useEffect(() => {
+    if (!user) return;
+    if (!isHCAdmin && !user.karyawan_id) {
+      setKontrakAlerts([]);
+      setIsLoadingKontrak(false);
+      return;
+    }
+
+    let isCancelled = false;
+    const fetchKontrakAlerts = async () => {
+      setIsLoadingKontrak(true);
+      try {
+        const kontrakUrl = isHCAdmin
+          ? "/api/karyawan/kontrak"
+          : `/api/karyawan/kontrak?superior_id=${encodeURIComponent(user.karyawan_id!)}`;
+
+        const res = await fetch(kontrakUrl, { cache: "no-store" });
+        if (res.ok && !isCancelled) {
+          const data = await res.json();
+          setKontrakAlerts(Array.isArray(data) ? data : []);
+        }
+      } catch (err) {
+        console.error("Gagal memuat peringatan kontrak pegawai:", err);
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingKontrak(false);
+        }
+      }
+    };
+
+    fetchKontrakAlerts();
+    return () => {
+      isCancelled = true;
+    };
   }, [user, isHCAdmin]);
 
   // Fetch Data Mandiri Pribadi (Riwayat Absensi & Cuti Karyawan Login)
@@ -479,6 +521,32 @@ export default function DashboardAdminPage() {
     }
     return schedule.slice(0, 7);
   }, [schedule, todayStr]);
+
+  const kontrakStats = useMemo(() => {
+    const expiredCount = kontrakAlerts.filter((k) => k.sisa_hari < 0).length;
+    const upcomingCount = kontrakAlerts.filter((k) => k.sisa_hari >= 0).length;
+    return { expiredCount, upcomingCount };
+  }, [kontrakAlerts]);
+
+  const parseLocalDateOnly = (dateStr?: string | null): Date | null => {
+    if (!dateStr) return null;
+    const dateOnly = dateStr.split("T")[0];
+    const parts = dateOnly.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+    return null;
+  };
+
+  const formatKontrakDate = (dateStr?: string | null): string => {
+    const parsed = parseLocalDateOnly(dateStr);
+    if (!parsed) return "-";
+    return parsed.toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   // GSAP: Entrance animation
   useGSAP(
@@ -906,6 +974,17 @@ export default function DashboardAdminPage() {
             >
               <AlertTriangle size={14} />
               <span>Peringatan &amp; Kontrak</span>
+              {!isLoadingKontrak && kontrakAlerts.length > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums leading-none ${
+                    activeTab === "ALERTS"
+                      ? "bg-white/20 text-white"
+                      : "bg-rose-100 text-rose-700"
+                  }`}
+                >
+                  {kontrakAlerts.length}
+                </span>
+              )}
             </button>
           )}
         </div>
@@ -1538,9 +1617,11 @@ export default function DashboardAdminPage() {
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-800">
-                          Kontrak Habis Segera
+                          Kontrak Habis &amp; Segera
                         </h3>
-                        <p className="text-[11px] text-slate-500">≤ 30 Hari Kritis</p>
+                        <p className="text-[11px] text-slate-500">
+                          {isHCAdmin ? "Habis & ≤ 1 bulan (RS)" : "Bawahan unit (habis & ≤ 1 bulan)"}
+                        </p>
                       </div>
                     </div>
                     <Link
@@ -1551,13 +1632,81 @@ export default function DashboardAdminPage() {
                     </Link>
                   </div>
 
-                  <div className="py-6 px-4 text-center rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1.5">
-                    <CheckCircle2 size={24} className="mx-auto text-emerald-500 opacity-80" />
-                    <p className="text-xs font-bold text-slate-700">Belum Ada Data Kontrak</p>
-                    <p className="text-[11px] text-slate-400">
-                      Informasi masa berlaku kontrak kerja pegawai akan ditampilkan di sini saat data tersedia.
-                    </p>
-                  </div>
+                  {isLoadingKontrak ? (
+                    <div className="py-8 flex flex-col items-center justify-center text-slate-400">
+                      <Loader2 size={22} className="animate-spin mb-1.5 text-[#0173b6]" />
+                      <span className="text-xs font-semibold">Memuat data kontrak...</span>
+                    </div>
+                  ) : kontrakAlerts.length === 0 ? (
+                    <div className="py-6 px-4 text-center rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1.5">
+                      <CheckCircle2 size={24} className="mx-auto text-emerald-500 opacity-80" />
+                      <p className="text-xs font-bold text-slate-700">Tidak Ada Kontrak Kritis</p>
+                      <p className="text-[11px] text-slate-400">
+                        Belum ada kontrak pegawai yang sudah habis atau berakhir dalam 1 bulan ke depan.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                        <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/80 font-bold">
+                          Sudah Habis: {kontrakStats.expiredCount}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 font-bold">
+                          &le; 1 Bulan: {kontrakStats.upcomingCount}
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-slate-100">
+                        {kontrakAlerts.slice(0, 5).map((item) => {
+                          const isExpired = item.sisa_hari < 0;
+                          const isToday = item.sisa_hari === 0;
+                          return (
+                            <div
+                              key={item.id}
+                              className="py-2.5 flex items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 truncate">
+                                  {item.nama_lengkap}
+                                </p>
+                                <p className="text-[10px] text-slate-500 font-mono tabular-nums truncate mt-0.5">
+                                  {item.nip} &bull; {item.unit}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums ${
+                                    isExpired || isToday
+                                      ? "bg-rose-100 text-rose-800"
+                                      : "bg-amber-100 text-amber-900"
+                                  }`}
+                                >
+                                  {isExpired
+                                    ? `Lewat ${Math.abs(item.sisa_hari)} Hari`
+                                    : isToday
+                                      ? "Habis Hari Ini"
+                                      : `${item.sisa_hari} Hari Lagi`}
+                                </span>
+                                <p className="text-[10px] text-slate-400 font-mono tabular-nums mt-0.5">
+                                  s/d {formatKontrakDate(item.tgl_selesai_kontrak)}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {kontrakAlerts.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("ALERTS")}
+                          className="w-full py-1.5 text-xs font-bold text-[#0173b6] hover:bg-blue-50/70 rounded-lg transition-colors"
+                        >
+                          Lihat +{kontrakAlerts.length - 5} kontrak lainnya
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <Link
                     href="/admin/personalia/kontrak"
@@ -1830,7 +1979,9 @@ export default function DashboardAdminPage() {
                   Evaluasi Masa Kerja &amp; Kontrak Karyawan
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Daftar pegawai dengan masa kontrak yang mendekati batas waktu evaluasi berkala RSU Avisena.
+                  {isHCAdmin
+                    ? "Daftar pegawai seluruh RS dengan masa kontrak yang sudah habis atau berakhir dalam 1 bulan ke depan."
+                    : "Daftar bawahan di unit Anda dengan masa kontrak yang sudah habis atau berakhir dalam 1 bulan ke depan."}
                 </p>
               </div>
 
@@ -1849,22 +2000,101 @@ export default function DashboardAdminPage() {
                   <tr className="bg-[#05445e] text-white uppercase tracking-wider font-semibold">
                     <th className="py-3 px-4 rounded-l-xl">Nama Pegawai &amp; NIP</th>
                     <th className="py-3 px-4">Departemen</th>
-                    <th className="py-3 px-4">Level Jabatan</th>
-                    <th className="py-3 px-4">Sisa Masa Kontrak</th>
-                    <th className="py-3 px-4">Status Evaluasi</th>
+                    <th className="py-3 px-4">Level &amp; Jabatan</th>
+                    <th className="py-3 px-4">Status Masa Kontrak</th>
+                    <th className="py-3 px-4">Atasan Penilai</th>
                     <th className="py-3 px-4 text-center rounded-r-xl">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
-                      <FileSignature size={28} className="mx-auto mb-2 opacity-50 text-slate-300" />
-                      <p className="text-xs font-bold text-slate-700">Belum Ada Data Peringatan Kontrak</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Data pegawai dengan masa kontrak mendekati evaluasi akan tampil di sini saat data tersedia.
-                      </p>
-                    </td>
-                  </tr>
+                  {isLoadingKontrak ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-slate-500">
+                        <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#0173b6]" />
+                        <p className="text-xs font-bold">Memuat data kontrak pegawai...</p>
+                      </td>
+                    </tr>
+                  ) : kontrakAlerts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-slate-400">
+                        <CheckCircle2 size={28} className="mx-auto mb-2 opacity-70 text-emerald-500" />
+                        <p className="text-xs font-bold text-slate-700">
+                          Tidak Ada Kontrak Memerlukan Tindak Lanjut
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Tidak ada kontrak yang sudah habis atau berakhir dalam 1 bulan ke depan pada lingkup Anda.
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    kontrakAlerts.map((item) => {
+                      const isExpired = item.sisa_hari < 0;
+                      const isToday = item.sisa_hari === 0;
+                      const initials = item.nama_lengkap
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((part) => part.charAt(0).toUpperCase())
+                        .join("");
+
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0173b6] border border-blue-200/60 flex items-center justify-center font-bold text-[11px] shrink-0">
+                                {initials || "??"}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 truncate">{item.nama_lengkap}</p>
+                                <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                                  NIP: {item.nip}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-700">
+                            {item.departemen}
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-800">{item.jabatan}</p>
+                            <span className="badge badge-xs bg-blue-50 text-[#0173b6] border border-blue-200 font-bold text-[9px] uppercase mt-1">
+                              {item.level}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums">
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                isExpired || isToday
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {isExpired
+                                ? `Lewat ${Math.abs(item.sisa_hari)} Hari`
+                                : isToday
+                                  ? "Habis Hari Ini"
+                                  : `${item.sisa_hari} Hari Lagi`}
+                            </span>
+                            <p className="text-[10px] text-slate-500 mt-1">
+                              s/d {formatKontrakDate(item.tgl_selesai_kontrak)}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-800">{item.penilai.nama}</p>
+                            <p className="text-[10px] text-slate-500">{item.penilai.jabatan}</p>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <Link
+                              href="/admin/personalia/kontrak"
+                              className="btn btn-xs bg-[#0173b6] hover:bg-[#005f98] text-white font-bold rounded-lg border-0 text-[10px] uppercase tracking-wider"
+                            >
+                              Tinjau
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

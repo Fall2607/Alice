@@ -210,7 +210,8 @@ export async function GET(
          k.id, k.nip, k.nama_lengkap, k.nik, k.profesi, k.sip, k.masa_berlaku_sip,
          k.handphone, k.email, k.tanggal_lahir, k.jenis_kelamin, k.alamat, k.alamat_domisili,
          k.tempat_lahir, k.suku_bangsa, k.agama, k.status_pernikahan, k.jumlah_anak,
-         k.tanggal_masuk, k.status_kepegawaian, k.rekening_bsi, k.sisa_cuti,
+         k.tanggal_masuk, TO_CHAR(k.tanggal_habis_kontrak, 'YYYY-MM-DD') AS tanggal_habis_kontrak,
+         k.status_kepegawaian, k.rekening_bsi, k.sisa_cuti,
          d.nama_departemen, lj.nama_level, atasan.nama_lengkap AS nama_atasan,
          CASE WHEN k.face_descriptor IS NOT NULL THEN true ELSE false END AS has_face_descriptor
        FROM karyawan k

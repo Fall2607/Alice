@@ -14,6 +14,7 @@ interface KaryawanInput {
   jenis_kelamin?: string | null;
   alamat?: string | null;
   tanggal_masuk?: string | null;
+  tanggal_habis_kontrak?: string | null;
   status_kepegawaian?: string | null;
   gaji_pokok?: number | null;
   jabatan_id?: string | null; // UUID (string)
@@ -40,7 +41,8 @@ export async function GET(
       SELECT
         k.id, k.nip, k.nama_lengkap, k.nik, k.profesi, k.sip, k.masa_berlaku_sip,
         k.handphone, k.email, k.tanggal_lahir, k.jenis_kelamin, k.alamat,
-        k.tanggal_masuk, k.status_kepegawaian, k.gaji_pokok, k.jabatan_id,
+        k.tanggal_masuk, TO_CHAR(k.tanggal_habis_kontrak, 'YYYY-MM-DD') AS tanggal_habis_kontrak,
+        k.status_kepegawaian, k.gaji_pokok, k.jabatan_id,
         d.id as departemen_id, d.nama_departemen, lj.nama_level, k.user_id, k.atasan_id, k.sisa_cuti,
         k.rekening_bsi, k.alamat_domisili,
         atasan.nama_lengkap AS nama_atasan,
@@ -94,6 +96,7 @@ export async function PUT(
       jenis_kelamin,
       alamat,
       tanggal_masuk,
+      tanggal_habis_kontrak = null,
       status_kepegawaian,
       gaji_pokok,
       jabatan_id,
@@ -115,10 +118,10 @@ export async function PUT(
       UPDATE karyawan SET
         nama_lengkap = $1, nik = $2, profesi = $3, sip = $4, masa_berlaku_sip = $5,
         handphone = $6, email = $7, tanggal_lahir = $8, jenis_kelamin = $9,
-        alamat = $10, tanggal_masuk = $11, status_kepegawaian = $12,
-        gaji_pokok = $13, jabatan_id = $14, user_id = $15, atasan_id = $16,
-        rekening_bsi = $17, alamat_domisili = $18, sisa_cuti = $19
-      WHERE id = $20 -- Update berdasarkan PK ID
+        alamat = $10, tanggal_masuk = $11, tanggal_habis_kontrak = $12, status_kepegawaian = $13,
+        gaji_pokok = $14, jabatan_id = $15, user_id = $16, atasan_id = $17,
+        rekening_bsi = $18, alamat_domisili = $19, sisa_cuti = $20
+      WHERE id = $21 -- Update berdasarkan PK ID
       RETURNING *;
     `;
     const values = [
@@ -133,6 +136,7 @@ export async function PUT(
       jenis_kelamin,
       alamat,
       tanggal_masuk,
+      tanggal_habis_kontrak || null,
       status_kepegawaian,
       gaji_pokok,
       jabatan_id,
@@ -184,6 +188,7 @@ export async function PATCH(
       "jenis_kelamin",
       "alamat",
       "tanggal_masuk",
+      "tanggal_habis_kontrak",
       "status_kepegawaian",
       "gaji_pokok",
       "jabatan_id",

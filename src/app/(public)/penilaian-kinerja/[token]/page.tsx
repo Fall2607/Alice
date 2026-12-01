@@ -1,7 +1,6 @@
 "use client";
 
-import React, { use, useState, useMemo, useRef } from "react";
-import Link from "next/link";
+import React, { use, useState, useEffect, useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 
@@ -9,23 +8,17 @@ if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
 }
 
-import {
-  MOCK_KARYAWAN_KONTRAK,
-  KaryawanKontrakItem,
-} from "@/app/data/penilaianKinerjaData";
+import type { KaryawanKontrakItem } from "@/app/data/penilaianKinerjaData";
 import FormPenilaianKinerjaView, {
   FormAssessmentData,
 } from "@/app/components/admin/FormPenilaianKinerjaView";
 import {
   ShieldCheck,
-  CheckCircle2,
-  Clock,
   Printer,
   Sparkles,
-  ArrowRight,
-  FileCheck2,
-  Building2,
   Lock,
+  Loader2,
+  AlertTriangle,
 } from "lucide-react";
 
 interface PageProps {
@@ -39,38 +32,56 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
   const resolvedParams = use(params);
   const token = resolvedParams.token;
 
-  // Temukan data karyawan berdasarkan magic link token
-  const initialKaryawan = useMemo(() => {
-    const found = MOCK_KARYAWAN_KONTRAK.find((k) => k.magicLinkToken === token);
-    return found || MOCK_KARYAWAN_KONTRAK[0];
+  const [karyawan, setKaryawan] = useState<KaryawanKontrakItem | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isNotFound, setIsNotFound] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [submissionResult, setSubmissionResult] =
+    useState<FormAssessmentData | null>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const fetchKaryawan = async () => {
+      setIsLoading(true);
+      setIsNotFound(false);
+      try {
+        const res = await fetch(
+          `/api/karyawan/kontrak?id=${encodeURIComponent(token)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) {
+          if (!isCancelled) {
+            setIsNotFound(true);
+            setKaryawan(null);
+          }
+          return;
+        }
+        const data: KaryawanKontrakItem = await res.json();
+        if (!isCancelled) {
+          setKaryawan(data);
+        }
+      } catch {
+        if (!isCancelled) {
+          setIsNotFound(true);
+          setKaryawan(null);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchKaryawan();
+    return () => {
+      isCancelled = true;
+    };
   }, [token]);
 
-  const [karyawan, setKaryawan] = useState<KaryawanKontrakItem>(initialKaryawan);
-  const [isCompleted, setIsCompleted] = useState<boolean>(
-    karyawan.statusPenilaian === "SELESAI"
-  );
-  const [submissionResult, setSubmissionResult] = useState<FormAssessmentData | null>(
-    karyawan.hasil
-      ? {
-          karyawanId: karyawan.id,
-          scores: {},
-          totalSkor: karyawan.hasil.totalSkor,
-          indeksPrestasi: karyawan.hasil.indeksPrestasi,
-          norma: karyawan.hasil.norma,
-          kategoriNorma: karyawan.hasil.kategoriNorma,
-          rekomendasiUtama: karyawan.hasil.rekomendasi.tipe,
-          kontrakTahun: 1,
-          kelebihan: "",
-          kekurangan: "",
-          pelatihan: "",
-          catatanSaran: karyawan.hasil.rekomendasi.detail,
-        }
-      : null
-  );
-
-  // GSAP: Entrance animation for public evaluation portal
   useGSAP(
     () => {
+      if (isLoading || !karyawan) return;
       const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
 
       tl.from(".portal-header", {
@@ -89,36 +100,65 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
         "-=0.2"
       );
     },
-    { scope: pageRef }
+    { scope: pageRef, dependencies: [isLoading] }
   );
 
   const handleSaveAssessment = (resultData: FormAssessmentData) => {
     setSubmissionResult(resultData);
     setIsCompleted(true);
-    setKaryawan((prev) => ({
-      ...prev,
-      statusPenilaian: "SELESAI",
-      hasil: {
-        totalSkor: resultData.totalSkor,
-        indeksPrestasi: resultData.indeksPrestasi,
-        norma: resultData.norma,
-        kategoriNorma: resultData.kategoriNorma,
-        rekomendasi: {
-          tipe: resultData.rekomendasiUtama,
-          detail: resultData.catatanSaran,
-        },
-      },
-    }));
+    setKaryawan((prev) =>
+      prev
+        ? {
+            ...prev,
+            statusPenilaian: "SELESAI",
+            hasil: {
+              totalSkor: resultData.totalSkor,
+              indeksPrestasi: resultData.indeksPrestasi,
+              norma: resultData.norma,
+              kategoriNorma: resultData.kategoriNorma,
+              rekomendasi: {
+                tipe: resultData.rekomendasiUtama,
+                detail: resultData.catatanSaran,
+              },
+            },
+          }
+        : prev
+    );
 
-    // Scroll to top to see confirmation smoothly
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50/70 flex flex-col items-center justify-center p-6 text-slate-500 gap-3 font-sans">
+        <Loader2 className="animate-spin text-[#0173b6]" size={36} />
+        <p className="text-sm font-bold">Memuat data evaluasi kontrak pegawai...</p>
+      </div>
+    );
+  }
+
+  if (isNotFound || !karyawan) {
+    return (
+      <div className="min-h-screen bg-slate-50/70 flex items-center justify-center p-6 font-sans">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200/90 shadow-sm p-8 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto border border-rose-200/80">
+            <AlertTriangle size={24} />
+          </div>
+          <h1 className="text-lg font-bold text-slate-900">
+            Data Kontrak Tidak Ditemukan
+          </h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Tautan penilaian tidak valid atau data kontrak pegawai tidak ditemukan. Hubungi HC RSU Avisena.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div ref={pageRef} className="min-h-screen bg-slate-50/70 font-sans antialiased text-slate-800">
-      {/* 1. Header Minimalis Rumah Sakit dengan Standard Avisena */}
       <header className="portal-header bg-white border-b border-slate-200/90 px-4 sm:px-8 py-3.5 flex justify-between items-center sticky top-0 z-50 shadow-2xs">
         <div className="flex items-center gap-3">
           <div className="h-9 w-9 bg-[#0173b6] rounded-xl flex items-center justify-center text-white font-black italic shadow-xs shrink-0 text-base">
@@ -139,7 +179,6 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
           </div>
         </div>
 
-        {/* Security Token Verified Chip */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden sm:flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-xl border border-emerald-200/80 text-[11px] font-bold">
             <Lock size={12} className="text-emerald-600" />
@@ -152,9 +191,7 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
         </div>
       </header>
 
-      {/* 2. Main Workspace */}
       <main className="portal-content max-w-6xl mx-auto py-6 sm:py-8 px-4 sm:px-6 space-y-6">
-        {/* Banner Sukses (Jika Baru Disimpan atau Sudah Selesai) */}
         {isCompleted && submissionResult && (
           <div className="p-6 rounded-2xl border-2 border-emerald-500 bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="space-y-1.5 text-center sm:text-left">
@@ -168,7 +205,12 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
                 Penilaian Kinerja Berhasil Dikirimkan ke Bagian SDM
               </h3>
               <p className="text-xs text-emerald-100 font-medium">
-                Nilai Norma: <b className="font-mono tabular-nums">{Number(submissionResult.norma).toFixed(2)}</b> ({submissionResult.kategoriNorma}) &bull; Rekomendasi: <b>{submissionResult.rekomendasiUtama}</b>
+                Nilai Norma:{" "}
+                <b className="font-mono tabular-nums">
+                  {Number(submissionResult.norma).toFixed(2)}
+                </b>{" "}
+                ({submissionResult.kategoriNorma}) &bull; Rekomendasi:{" "}
+                <b>{submissionResult.rekomendasiUtama}</b>
               </p>
             </div>
 
@@ -185,14 +227,12 @@ export default function PenilaianKinerjaPublicPage({ params }: PageProps) {
           </div>
         )}
 
-        {/* Form Penilaian Interaktif */}
         <FormPenilaianKinerjaView
           karyawan={karyawan}
           readOnly={isCompleted}
           onSave={handleSaveAssessment}
         />
 
-        {/* Footer Resmi Rumah Sakit */}
         <footer className="text-center text-[11px] font-bold uppercase tracking-wider text-slate-400 py-6 border-t border-slate-200/80 space-y-1">
           <p>Form Penilaian / HRD / XI / REV.1 &bull; Rumah Sakit Umum Avisena</p>
           <p className="text-[10px] text-slate-400 font-normal">

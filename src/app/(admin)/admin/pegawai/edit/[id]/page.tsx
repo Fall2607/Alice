@@ -26,6 +26,25 @@ interface DatabaseError extends Error {
   code?: string;
 }
 
+const parseDateOnly = (raw?: string | null): Date | null => {
+  if (!raw) return null;
+  const dateOnly = raw.split("T")[0];
+  const parts = dateOnly.split("-").map(Number);
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  const fallback = new Date(raw);
+  return isNaN(fallback.getTime()) ? null : fallback;
+};
+
+const formatDateOnly = (date: Date | null): string | null => {
+  if (!date || isNaN(date.getTime())) return null;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const FormField = ({
   label,
   children,
@@ -72,6 +91,7 @@ export default function EditPegawaiPage() {
     alamat: "",
     alamat_domisili: "",
     tanggal_masuk: null as Date | null,
+    tanggal_habis_kontrak: null as Date | null,
     status_kepegawaian: {
       value: "Karyawan Kontrak",
       label: "Karyawan Kontrak",
@@ -149,6 +169,7 @@ export default function EditPegawaiPage() {
           tanggal_masuk: karyawanData.tanggal_masuk
             ? new Date(karyawanData.tanggal_masuk)
             : null,
+          tanggal_habis_kontrak: parseDateOnly(karyawanData.tanggal_habis_kontrak),
           masa_berlaku_sip: karyawanData.masa_berlaku_sip
             ? new Date(karyawanData.masa_berlaku_sip)
             : null,
@@ -219,6 +240,7 @@ export default function EditPegawaiPage() {
         alamat_domisili: isAlamatSama ? formData.alamat : formData.alamat_domisili,
         tanggal_masuk:
           formData.tanggal_masuk?.toISOString().split("T")[0] || null,
+        tanggal_habis_kontrak: formatDateOnly(formData.tanggal_habis_kontrak),
         status_kepegawaian: formData.status_kepegawaian.value,
         gaji_pokok: formData.gaji_pokok,
         rekening_bsi: formData.rekening_bsi,
@@ -456,6 +478,34 @@ export default function EditPegawaiPage() {
                       })
                     }
                   />
+                ) : (
+                  <div className={placeholderClass} />
+                )}
+              </FormField>
+              <FormField label="Tanggal Habis Kontrak (Opsional)">
+                {isClient ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <DatePickerField
+                        selected={formData.tanggal_habis_kontrak}
+                        onChange={(date) =>
+                          setFormData({ ...formData, tanggal_habis_kontrak: date })
+                        }
+                        placeholderText="Kosongkan jika karyawan tetap"
+                      />
+                    </div>
+                    {formData.tanggal_habis_kontrak && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData({ ...formData, tanggal_habis_kontrak: null })
+                        }
+                        className="px-3 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md border border-rose-200 transition-colors shrink-0"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className={placeholderClass} />
                 )}

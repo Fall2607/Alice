@@ -27,6 +27,14 @@ interface Employee {
   nip: string;
 }
 
+const formatDateOnly = (date: Date | null): string | null => {
+  if (!date || isNaN(date.getTime())) return null;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const FormField = ({
   label,
   children,
@@ -65,6 +73,7 @@ export default function TambahPegawaiPage() {
     alamat: "",
     alamat_domisili: "",
     tanggal_masuk: null as Date | null,
+    tanggal_habis_kontrak: null as Date | null,
     status_kepegawaian: {
       value: "Karyawan Kontrak",
       label: "Karyawan Kontrak",
@@ -157,6 +166,7 @@ export default function TambahPegawaiPage() {
         alamat_domisili: isAlamatSama ? formData.alamat : (formData.alamat_domisili || null),
         tanggal_masuk:
           formData.tanggal_masuk?.toISOString().split("T")[0] || null,
+        tanggal_habis_kontrak: formatDateOnly(formData.tanggal_habis_kontrak),
         status_kepegawaian: formData.status_kepegawaian.value,
         gaji_pokok: formData.gaji_pokok || null,
         rekening_bsi: formData.rekening_bsi || null,
@@ -381,6 +391,34 @@ export default function TambahPegawaiPage() {
                       })
                     }
                   />
+                ) : (
+                  <div className={placeholderClass} />
+                )}
+              </FormField>
+              <FormField label="Tanggal Habis Kontrak (Opsional)">
+                {isClient ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <DatePickerField
+                        selected={formData.tanggal_habis_kontrak}
+                        onChange={(date) =>
+                          setFormData({ ...formData, tanggal_habis_kontrak: date })
+                        }
+                        placeholderText="Pilih tanggal habis kontrak (jika kontrak)"
+                      />
+                    </div>
+                    {formData.tanggal_habis_kontrak && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData({ ...formData, tanggal_habis_kontrak: null })
+                        }
+                        className="px-3 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md border border-rose-200 transition-colors shrink-0"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className={placeholderClass} />
                 )}

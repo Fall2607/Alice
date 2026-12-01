@@ -16,6 +16,7 @@ interface KaryawanInput {
   jenis_kelamin?: string | null;
   alamat?: string | null;
   tanggal_masuk?: string | null;
+  tanggal_habis_kontrak?: string | null;
   status_kepegawaian?: string | null;
   gaji_pokok?: number | null;
   jabatan_id?: string | null; // Sekarang UUID (string)
@@ -53,6 +54,7 @@ export async function GET(request: NextRequest) {
         k.jenis_kelamin,
         k.alamat,
         k.tanggal_masuk,
+        TO_CHAR(k.tanggal_habis_kontrak, 'YYYY-MM-DD') AS tanggal_habis_kontrak,
         k.status_kepegawaian,
         k.gaji_pokok,
         k.rekening_bsi,
@@ -152,6 +154,7 @@ export async function POST(request: NextRequest) {
       jenis_kelamin = null,
       alamat = null,
       tanggal_masuk = null,
+      tanggal_habis_kontrak = null,
       status_kepegawaian = null,
       gaji_pokok = null,
       rekening_bsi = null,
@@ -174,11 +177,11 @@ export async function POST(request: NextRequest) {
     const query = `
       INSERT INTO karyawan (
         nip, nama_lengkap, nik, profesi, sip, masa_berlaku_sip, handphone,
-        email, tanggal_lahir, jenis_kelamin, alamat, tanggal_masuk,
+        email, tanggal_lahir, jenis_kelamin, alamat, tanggal_masuk, tanggal_habis_kontrak,
         status_kepegawaian, gaji_pokok, jabatan_id, user_id, atasan_id, jadwal_kerja_id,
         rekening_bsi, alamat_domisili, sisa_cuti
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
       ) RETURNING *;
     `;
 
@@ -195,6 +198,7 @@ export async function POST(request: NextRequest) {
       jenis_kelamin,
       alamat,
       tanggal_masuk,
+      tanggal_habis_kontrak || null,
       status_kepegawaian,
       gaji_pokok,
       jabatan_id,
