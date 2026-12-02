@@ -1,5 +1,10 @@
 import { Pool, PoolClient } from "pg";
 import pool from "@/app/lib/db";
+import {
+  ensurePgTestResultsTable,
+  getActivePgPackageForOpening,
+  type ActivePgBundleInfo,
+} from "@/app/lib/pgAssessment";
 
 export const MAX_ESSAY_DURATION_MINUTES = 60;
 export const DEFAULT_ESSAY_DURATION_MINUTES = 30;
@@ -58,22 +63,27 @@ export interface AssessmentCompletionStatus {
     readonly papi: boolean;
     readonly cfit: boolean;
     readonly essay: boolean;
+    readonly pg: boolean;
   };
   readonly essayRequired: boolean;
   readonly essayConfig: ActiveEssayBundleInfo | null;
+  readonly pgRequired: boolean;
+  readonly pgConfig: ActivePgBundleInfo | null;
   readonly isAllCompleted: boolean;
 }
 
 /**
  * Menghitung kelengkapan seluruh modul tes untuk sebuah assessment_id,
- * termasuk modul essay jika lowongan kandidat memiliki paket soal essay aktif,
+ * termasuk modul essay dan tes PG eksklusif (Perawat Pelaksana & Bidan),
  * dan memperbarui status sesi ke COMPLETED bila semua modul selesai.
  */
 export async function evaluateAssessmentCompletion(
   assessmentId: string,
   db: Queryable = pool
 ): Promise<AssessmentCompletionStatus> {
-  const [candSessionRes, mbtiRes, discRes, papiRes, cfitRes, essayRes] =
+  await ensurePgTestResultsTable(db);
+
+  const [candSessionRes, mbtiRes, discRes, papiRes, cfitRes, essayRes, pgRes] =
     await Promise.all([
       db.query(
         `SELECT job_opening_id FROM public.candidate_assessments WHERE id = $1 LIMIT 1`,
@@ -84,13 +94,19 @@ export async function evaluateAssessmentCompletion(
       db.query(`SELECT 1 FROM public.papi_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
       db.query(`SELECT 1 FROM public.cfit_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
       db.query(`SELECT 1 FROM public.essay_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
+      db.query(`SELECT 1 FROM public.pg_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
     ]);
 
   const jobOpeningId: string | null =
     candSessionRes.rows[0]?.job_opening_id ?? null;
 
-  const essayConfig = await getActiveEssayBundleForOpening(jobOpeningId, db);
+  const [essayConfig, pgData] = await Promise.all([
+    getActiveEssayBundleForOpening(jobOpeningId, db),
+    getActivePgPackageForOpening(jobOpeningId, db),
+  ]);
   const essayRequired = essayConfig !== null;
+  const pgConfig = pgData?.config ?? null;
+  const pgRequired = pgConfig !== null;
 
   const completed = {
     mbti: (mbtiRes.rowCount ?? 0) > 0,
@@ -98,6 +114,7 @@ export async function evaluateAssessmentCompletion(
     papi: (papiRes.rowCount ?? 0) > 0,
     cfit: (cfitRes.rowCount ?? 0) > 0,
     essay: (essayRes.rowCount ?? 0) > 0,
+    pg: (pgRes.rowCount ?? 0) > 0,
   };
 
   const isAllCompleted =
@@ -105,7 +122,8 @@ export async function evaluateAssessmentCompletion(
     completed.disc &&
     completed.papi &&
     completed.cfit &&
-    (!essayRequired || completed.essay);
+    (!essayRequired || completed.essay) &&
+    (!pgRequired || completed.pg);
 
   if (isAllCompleted) {
     await db.query(
@@ -122,6 +140,8 @@ export async function evaluateAssessmentCompletion(
     completed,
     essayRequired,
     essayConfig,
+    pgRequired,
+    pgConfig,
     isAllCompleted,
   };
 }

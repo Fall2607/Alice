@@ -11,6 +11,10 @@ import {
   verifyAdminRequest,
 } from "@/app/lib/recruitmentAuth";
 import { getActiveEssayBundleForOpening } from "@/app/lib/essayAssessment";
+import {
+  ensurePgTestResultsTable,
+  getActivePgPackageForOpening,
+} from "@/app/lib/pgAssessment";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +83,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     if (assessmentRes && (assessmentRes.rowCount ?? 0) > 0) {
       const sessionRow = assessmentRes.rows[0];
       const assessmentId = sessionRow.id;
-      const [mbti, disc, papi, cfit, essay, activeEssayBundle] = await Promise.all([
+      await ensurePgTestResultsTable();
+
+      const [mbti, disc, papi, cfit, essay, activeEssayBundle, pgResult, activePgPackage] = await Promise.all([
         pool.query(`SELECT * FROM mbti_test_results WHERE assessment_id = $1`, [assessmentId]),
         pool.query(`SELECT * FROM disc_test_results WHERE assessment_id = $1`, [assessmentId]),
         pool.query(`SELECT * FROM papi_test_results WHERE assessment_id = $1`, [assessmentId]),
@@ -93,6 +99,15 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
           [assessmentId]
         ),
         getActiveEssayBundleForOpening(sessionRow.job_opening_id),
+        pool.query(
+          `SELECT id, assessment_id, package_key, package_title, total_questions, correct_count,
+                  score, section_scores, answers, time_spent_seconds, started_at, submitted_at
+           FROM public.pg_test_results
+           WHERE assessment_id = $1
+           LIMIT 1`,
+          [assessmentId]
+        ),
+        getActivePgPackageForOpening(sessionRow.job_opening_id),
       ]);
       assessmentResults = {
         session: sessionRow,
@@ -103,6 +118,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
         essay: essay.rows[0] || null,
         essay_required: activeEssayBundle !== null,
         essay_bundle_name: activeEssayBundle?.namaBundle ?? null,
+        pg: pgResult.rows[0] || null,
+        pg_required: activePgPackage !== null,
+        pg_package_title: activePgPackage?.config.title ?? null,
       };
     }
 

@@ -56,6 +56,7 @@ import JobQrModal from "@/app/components/admin/JobQrModal";
 import AssessmentSelector from "@/app/components/admin/AssessmentSelector";
 import EssayBundleSelector from "@/app/components/admin/EssayBundleSelector";
 import EssayReviewPanel, { type EssayResultRecord } from "@/app/components/admin/EssayReviewPanel";
+import PgResultPanel, { type PgResultRecord } from "@/app/components/admin/PgResultPanel";
 import PAPIResultView from "@/app/components/admin/PAPIResultView";
 import CFITResultView from "@/app/components/admin/CFITResultView";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
@@ -1704,6 +1705,18 @@ export default function DetailLowonganPage() {
                   <p className="text-xs italic text-slate-400 py-3">Belum menyelesaikan ujian CFIT.</p>
                 )}
               </div>
+
+              {/* Hasil Tes Pilihan Ganda (PG) Eksklusif (Full Width) */}
+              {(candidateDetail.assessment_results.pg_required ||
+                candidateDetail.assessment_results.pg) && (
+                <div className="col-span-1 md:col-span-2">
+                  <PgResultPanel
+                    pgResult={(candidateDetail.assessment_results.pg as PgResultRecord | null) ?? null}
+                    pgRequired={Boolean(candidateDetail.assessment_results.pg_required)}
+                    pgPackageTitle={candidateDetail.assessment_results.pg_package_title ?? null}
+                  />
+                </div>
+              )}
 
               {/* Evaluasi Essay Panel (Full Width) */}
               <div className="col-span-1 md:col-span-2">

@@ -244,22 +244,22 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 md:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 pb-5">
-        <div>
+    <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 md:p-8 space-y-6 overflow-x-hidden">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+        <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <FileText size={20} className="text-primary" />
-            Bank Soal Tes Essay Kompetensi
+            <FileText size={20} className="text-primary shrink-0" />
+            <span>Bank Soal Tes Essay Kompetensi</span>
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
             Susun paket soal essay per spesialisasi dengan durasi pengerjaan bebas diatur (1–60 menit / maks. 1 jam). Jawaban pelamar dinilai oleh user pengaju / atasannya.
           </p>
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 w-full lg:w-auto">
           <button
             type="button"
             onClick={addBundle}
-            className="flex-1 sm:flex-none px-4 py-2.5 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center justify-center gap-2 active:scale-[0.98] transition-all min-h-[44px]"
+            className="flex-1 sm:flex-none px-4 py-2.5 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center justify-center gap-2 active:scale-[0.98] transition-all min-h-[44px] whitespace-nowrap"
           >
             <Plus size={15} /> Paket Baru
           </button>
@@ -267,7 +267,7 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
             type="button"
             onClick={handleSave}
             disabled={isSaving}
-            className="flex-1 sm:flex-none px-5 py-2.5 bg-primary text-white rounded-xl text-xs font-bold hover:bg-primary-dark transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] min-h-[44px]"
+            className="flex-1 sm:flex-none px-5 py-2.5 bg-primary text-white rounded-xl text-xs font-bold hover:bg-primary-dark transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] min-h-[44px] whitespace-nowrap"
           >
             {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
             Simpan Soal Essay

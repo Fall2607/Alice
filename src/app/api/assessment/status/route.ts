@@ -35,6 +35,8 @@ export async function GET(request: Request) {
       completed: completion.completed,
       essayRequired: completion.essayRequired,
       essayConfig: completion.essayConfig,
+      pgRequired: completion.pgRequired,
+      pgConfig: completion.pgConfig,
       isAllCompleted: completion.isAllCompleted,
     });
 

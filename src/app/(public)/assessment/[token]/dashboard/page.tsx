@@ -21,7 +21,8 @@ import {
   AlertCircle,
   Lock,
   Brain,
-  FileText
+  FileText,
+  ClipboardCheck
 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { getMbtiResult } from "@/app/utils/mbtiUtils";
@@ -32,12 +33,22 @@ import DISCTestContent from "@/app/components/tests/DISCTest";
 import PAPITestContent from "@/app/components/tests/PAPITest";
 import CFITTestContent from "@/app/components/tests/CFITTest";
 import EssayTestContent, { type CandidateEssayQuestion } from "@/app/components/tests/EssayTest";
+import PgTestContent from "@/app/components/tests/PgTest";
+import type { PgOptionKey, PublicPgQuestion } from "@/app/data/tests/medicalPgData";
 import { calculateCFITResult } from "@/app/data/tests/cfitData";
 import TestIntroductionView, { TestType } from "@/app/components/tests/TestIntroductionView";
 
 interface EssayBundleConfig {
   readonly bundleId: string;
   readonly namaBundle: string;
+  readonly durasiMenit: number;
+  readonly questionCount: number;
+}
+
+interface PgBundleConfig {
+  readonly packageKey: string;
+  readonly title: string;
+  readonly subtitle: string;
   readonly durasiMenit: number;
   readonly questionCount: number;
 }
@@ -50,7 +61,7 @@ export default function AssessmentDashboard() {
   const [introTest, setIntroTest] = useState<TestType | null>(null);
 
   const [view, setView] = useState<
-    "dashboard" | "intro" | "mbti" | "disc" | "papi" | "cfit" | "essay" | "result"
+    "dashboard" | "intro" | "mbti" | "disc" | "papi" | "cfit" | "essay" | "pg" | "result"
   >("dashboard");
   const [activeStage, setActiveStage] = useState(0);
   const [cfitInitialSubtest, setCfitInitialSubtest] = useState<number>(1);
@@ -65,12 +76,14 @@ export default function AssessmentDashboard() {
     papi: boolean;
     cfit: boolean;
     essay: boolean;
+    pg: boolean;
   }>({
     mbti: false,
     disc: false,
     papi: false,
     cfit: false,
     essay: false,
+    pg: false,
   });
   const [essayRequired, setEssayRequired] = useState(false);
   const [essayConfig, setEssayConfig] = useState<EssayBundleConfig | null>(null);
@@ -79,6 +92,13 @@ export default function AssessmentDashboard() {
   const [essayStartedAt, setEssayStartedAt] = useState<string | null>(null);
   const [essayTotalSeconds, setEssayTotalSeconds] = useState(0);
   const [isSubmittingEssay, setIsSubmittingEssay] = useState(false);
+  const [pgRequired, setPgRequired] = useState(false);
+  const [pgConfig, setPgConfig] = useState<PgBundleConfig | null>(null);
+  const [pgQuestions, setPgQuestions] = useState<PublicPgQuestion[]>([]);
+  const [pgAnswers, setPgAnswers] = useState<Record<string, PgOptionKey>>({});
+  const [pgStartedAt, setPgStartedAt] = useState<string | null>(null);
+  const [pgTotalSeconds, setPgTotalSeconds] = useState(0);
+  const [isSubmittingPg, setIsSubmittingPg] = useState(false);
   const [isFinalizing, setIsFinalizing] = useState(false);
 
   const checkStatus = async () => {
@@ -98,9 +118,12 @@ export default function AssessmentDashboard() {
           papi: Boolean(data.completed?.papi),
           cfit: Boolean(data.completed?.cfit),
           essay: Boolean(data.completed?.essay),
+          pg: Boolean(data.completed?.pg),
         });
         setEssayRequired(Boolean(data.essayRequired));
         setEssayConfig(data.essayConfig || null);
+        setPgRequired(Boolean(data.pgRequired));
+        setPgConfig(data.pgConfig || null);
       }
     } catch (err) {
       console.error("Gagal memeriksa status tes:", err);
@@ -135,6 +158,37 @@ export default function AssessmentDashboard() {
   };
 
   const handleStartTest = async (type: TestType, subtest?: number) => {
+    if (type === "pg") {
+      try {
+        const assessmentId = sessionStorage.getItem("assessment_id");
+        const query = assessmentId
+          ? `assessment_id=${encodeURIComponent(assessmentId)}`
+          : `token=${encodeURIComponent(token)}`;
+        const res = await fetch(`/api/assessment/pg?${query}`);
+        const data = await res.json();
+        if (!res.ok || !data.pgRequired) {
+          alert(data.message || "Modul pilihan ganda tidak tersedia untuk lowongan ini.");
+          setView("dashboard");
+          return;
+        }
+        const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 120);
+        const totalSecs = durationMinutes * 60;
+        setPgQuestions(Array.isArray(data.questions) ? data.questions : []);
+        setPgAnswers({});
+        setPgStartedAt(new Date().toISOString());
+        setPgTotalSeconds(totalSecs);
+        setCurrentTest("pg");
+        setView("pg");
+        setGlobalTimeLeft(totalSecs);
+        setIsTimerRunning(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (err) {
+        console.error("Gagal memuat soal pilihan ganda:", err);
+        setView("dashboard");
+      }
+      return;
+    }
+
     if (type === "essay") {
       try {
         const assessmentId = sessionStorage.getItem("assessment_id");
@@ -237,7 +291,39 @@ export default function AssessmentDashboard() {
       return;
     }
 
-    if (currentTest && currentTest !== "essay" && assessmentId) {
+    if (currentTest === "pg" && assessmentId) {
+      setIsSubmittingPg(true);
+      try {
+        const elapsedSeconds = Math.max(0, pgTotalSeconds - globalTimeLeft);
+        const submitRes = await fetch("/api/assessment/pg", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            assessment_id: assessmentId,
+            token,
+            answers: pgAnswers,
+            time_spent_seconds: elapsedSeconds,
+            started_at: pgStartedAt,
+          }),
+        });
+        if (submitRes.ok) {
+          setCompletedTests((prev) => ({ ...prev, pg: true }));
+          await checkStatus();
+        } else {
+          const errData = await submitRes.json();
+          console.error("Gagal simpan PG:", errData.message);
+        }
+      } catch (err) {
+        console.error("Gagal menyimpan hasil PG", err);
+      } finally {
+        setIsSubmittingPg(false);
+      }
+      setView("dashboard");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    if (currentTest && currentTest !== "essay" && currentTest !== "pg" && assessmentId) {
       let result;
       if (currentTest === 'mbti') result = getMbtiResult(answers);
       else if (currentTest === 'disc') result = calculateDISCResult(answers);
@@ -300,13 +386,14 @@ export default function AssessmentDashboard() {
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
   };
 
-  const totalModules = essayRequired ? 5 : 4;
+  const totalModules = 4 + (essayRequired ? 1 : 0) + (pgRequired ? 1 : 0);
   const completedCount =
     (completedTests.mbti ? 1 : 0) +
     (completedTests.disc ? 1 : 0) +
     (completedTests.papi ? 1 : 0) +
     (completedTests.cfit ? 1 : 0) +
-    (essayRequired && completedTests.essay ? 1 : 0);
+    (essayRequired && completedTests.essay ? 1 : 0) +
+    (pgRequired && completedTests.pg ? 1 : 0);
   const isAllTestsDone = completedCount === totalModules;
 
   if (!mounted) return null;
@@ -613,6 +700,53 @@ export default function AssessmentDashboard() {
                   </button>
                 </div>
               )}
+              {pgRequired && pgConfig && (
+                <div className="bg-white p-5 md:p-6 rounded-xl border border-slate-100 hover:border-[#0173b6] transition-all flex flex-col sm:flex-row items-center justify-between gap-6 group shadow-sm hover:shadow-xl shadow-blue-900/5">
+                  <div className="flex items-center gap-6 w-full sm:flex-1">
+                    <div
+                      className={`h-16 w-16 rounded-xl flex items-center justify-center border transition-all duration-500 ${
+                        completedTests.pg
+                          ? "bg-sky-50 text-[#0173b6] border-sky-200"
+                          : "bg-sky-50 text-[#0173b6] border-sky-100 group-hover:bg-[#0173b6] group-hover:text-white"
+                      }`}
+                    >
+                      {completedTests.pg ? <CheckCircle2 size={32} /> : <ClipboardCheck size={32} />}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <h4 className="font-black uppercase text-sm text-slate-800 group-hover:text-[#0173b6] transition-colors">
+                          {pgConfig.title}
+                        </h4>
+                        <span className="bg-sky-100 text-[#0173b6] text-[9px] font-black uppercase px-2 py-0.5 rounded tabular-nums">
+                          {completedTests.pg
+                            ? "Selesai"
+                            : `${pgConfig.questionCount} Soal • ${pgConfig.durasiMenit} Menit`}
+                        </span>
+                      </div>
+                      <p className="text-slate-400 text-[10px] font-medium max-w-sm uppercase tracking-tight italic leading-relaxed">
+                        {pgConfig.subtitle} — Ujian pilihan ganda kompetensi klinis.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleOpenIntro("pg")}
+                    disabled={completedTests.pg}
+                    className={`w-full sm:w-auto px-8 py-3.5 font-black rounded-lg uppercase text-[10px] tracking-widest transition-all shadow-blue-900/10 active:scale-95 min-h-[44px] ${
+                      completedTests.pg
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
+                        : "bg-[#0173b6] text-white hover:bg-[#05445e] cursor-pointer"
+                    }`}
+                  >
+                    {completedTests.pg ? (
+                      <span className="flex items-center gap-1.5 justify-center">
+                        Selesai <Check size={14} />
+                      </span>
+                    ) : (
+                      "Mulai"
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -622,6 +756,7 @@ export default function AssessmentDashboard() {
           <TestIntroductionView
             testType={introTest}
             essayMeta={essayConfig}
+            pgMeta={pgConfig}
             onStart={(subtest) => handleStartTest(introTest, subtest)}
             onBack={() => {
               setView("dashboard");
@@ -631,8 +766,8 @@ export default function AssessmentDashboard() {
           />
         )}
 
-        {/* VIEW: TEST EXECUTION (MBTI, DISC, PAPI, CFIT, ESSAY) */}
-        {(view === "mbti" || view === "disc" || view === "papi" || view === "cfit" || view === "essay") && (
+        {/* VIEW: TEST EXECUTION (MBTI, DISC, PAPI, CFIT, ESSAY, PG) */}
+        {(view === "mbti" || view === "disc" || view === "papi" || view === "cfit" || view === "essay" || view === "pg") && (
           <div className="flex flex-col animate-in fade-in duration-500">
             <div className="mb-10 flex items-center justify-between border-b border-slate-100 pb-6 sticky top-0 bg-[#fcfcfd]/95 backdrop-blur-md z-50 py-2 px-1">
               <div className="flex items-center gap-4 min-w-0">
@@ -649,6 +784,8 @@ export default function AssessmentDashboard() {
                   <h1 className="text-sm md:text-lg font-black text-slate-800 uppercase tracking-tight truncate leading-none mb-1">
                     {view === "essay"
                       ? essayConfig?.namaBundle || "Tes Essay Kompetensi"
+                      : view === "pg"
+                      ? pgConfig?.title || "Tes Kompetensi Pilihan Ganda"
                       : `${view.toUpperCase()} Exam`}
                   </h1>
                   <p className="text-[8px] font-black text-purple-600 uppercase tracking-widest">
@@ -721,6 +858,17 @@ export default function AssessmentDashboard() {
                 setAnswers={setAnswers}
                 onBack={() => setView("dashboard")}
                 onNext={handleFinishTest}
+              />
+            ) : view === "pg" ? (
+              <PgTestContent
+                title={pgConfig?.title || "Tes Kompetensi Pilihan Ganda"}
+                subtitle={pgConfig?.subtitle || "Uji Kompetensi Klinis Profesi"}
+                durationMinutes={pgConfig?.durasiMenit || 30}
+                questions={pgQuestions}
+                answers={pgAnswers}
+                setAnswers={setPgAnswers}
+                isSubmitting={isSubmittingPg}
+                onSubmit={handleFinishTest}
               />
             ) : (
               <EssayTestContent

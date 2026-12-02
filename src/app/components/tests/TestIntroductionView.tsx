@@ -16,11 +16,12 @@ import {
   Check,
   RotateCcw,
   Brain,
-  FileText
+  FileText,
+  ClipboardCheck
 } from "lucide-react";
 import { CFIT_SUBTEST_1_INSTRUCTION } from "@/app/data/tests/cfitData";
 
-export type TestType = "mbti" | "disc" | "papi" | "cfit" | "essay";
+export type TestType = "mbti" | "disc" | "papi" | "cfit" | "essay" | "pg";
 
 interface TestIntroductionViewProps {
   testType: TestType;
@@ -28,6 +29,12 @@ interface TestIntroductionViewProps {
   onBack: () => void;
   essayMeta?: {
     namaBundle: string;
+    durasiMenit: number;
+    questionCount: number;
+  } | null;
+  pgMeta?: {
+    title: string;
+    subtitle: string;
     durasiMenit: number;
     questionCount: number;
   } | null;
@@ -53,6 +60,7 @@ export default function TestIntroductionView({
   onStart,
   onBack,
   essayMeta,
+  pgMeta,
 }: TestIntroductionViewProps) {
   // Checkbox konfirmasi pemahaman instruksi
   const [understood, setUnderstood] = useState(false);
@@ -171,6 +179,26 @@ export default function TestIntroductionView({
         "Perhatikan hitung mundur waktu di bagian atas layar; jawaban akan terkirim otomatis saat waktu berakhir.",
         "Pastikan setiap nomor pertanyaan sudah diisi sebelum menekan tombol kirim.",
         "Pastikan koneksi internet tetap stabil selama pengerjaan dan pengiriman jawaban."
+      ]
+    },
+    pg: {
+      title: pgMeta?.title || "Tes Kompetensi Pilihan Ganda",
+      subtitle: pgMeta?.subtitle || "Uji Kompetensi Klinis Profesi",
+      badgeColor: "bg-sky-50 text-[#0173b6] border-sky-200",
+      themeColor: "#0173b6",
+      accentBg: "bg-[#0173b6]",
+      accentHover: "hover:bg-[#05445e]",
+      icon: ClipboardCheck,
+      duration: `${pgMeta?.durasiMenit ?? 30} Menit`,
+      questionCount: `${pgMeta?.questionCount ?? 30} Soal Pilihan Ganda`,
+      format: "Pilihan Ganda (A–E)",
+      instruction:
+        "Pilih satu jawaban yang paling tepat pada setiap soal klinis sesuai standar praktik profesi. Anda dapat berpindah antar nomor soal menggunakan panel navigasi sebelum menekan tombol kirim.",
+      tips: [
+        "Bacalah skenario klinis dan pertanyaan dengan cermat sebelum memilih opsi jawaban.",
+        "Perhatikan hitung mundur waktu di bagian atas layar; jawaban akan terkirim otomatis saat waktu habis.",
+        "Gunakan panel navigasi nomor soal untuk memeriksa kembali pertanyaan yang belum terjawab.",
+        "Pastikan koneksi internet stabil selama pengerjaan dan pengiriman hasil tes."
       ]
     }
   };
