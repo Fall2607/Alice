@@ -1,7 +1,8 @@
 import { Pool, PoolClient } from "pg";
 import pool from "@/app/lib/db";
 
-export const MAX_ESSAY_DURATION_MINUTES = 30;
+export const MAX_ESSAY_DURATION_MINUTES = 60;
+export const DEFAULT_ESSAY_DURATION_MINUTES = 30;
 
 export interface ActiveEssayBundleInfo {
   readonly bundleId: string;

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import { verifyAdminRequest } from "@/app/lib/recruitmentAuth";
-import { MAX_ESSAY_DURATION_MINUTES } from "@/app/lib/essayAssessment";
+import {
+  DEFAULT_ESSAY_DURATION_MINUTES,
+  MAX_ESSAY_DURATION_MINUTES,
+} from "@/app/lib/essayAssessment";
 
 export const dynamic = "force-dynamic";
 
@@ -135,7 +138,10 @@ export async function PUT(
     for (const bundle of bundles) {
       const clampedDuration = Math.min(
         MAX_ESSAY_DURATION_MINUTES,
-        Math.max(1, Math.round(Number(bundle.durasi_menit) || MAX_ESSAY_DURATION_MINUTES))
+        Math.max(
+          1,
+          Math.round(Number(bundle.durasi_menit) || DEFAULT_ESSAY_DURATION_MINUTES)
+        )
       );
       const isActive = bundle.is_active !== false;
       let bundleId: string;

@@ -148,7 +148,7 @@ export default function AssessmentDashboard() {
           setView("dashboard");
           return;
         }
-        const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 30);
+        const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 60);
         const totalSecs = durationMinutes * 60;
         setEssayQuestions(Array.isArray(data.questions) ? data.questions : []);
         setEssayAnswers({});

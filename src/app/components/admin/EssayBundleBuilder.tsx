@@ -25,7 +25,7 @@ interface EssayQuestionDraft {
 interface EssayBundleDraft {
   readonly id?: string;
   readonly nama_bundle: string;
-  readonly durasi_menit: number;
+  readonly durasi_menit: number | "";
   readonly is_active: boolean;
   readonly isEditingName?: boolean;
   readonly questions: readonly EssayQuestionDraft[];
@@ -35,7 +35,9 @@ interface EssayBundleBuilderProps {
   readonly jobId: string;
 }
 
-const DURATION_PRESETS = [15, 20, 30] as const;
+const MAX_DURATION_MINUTES = 60;
+const DEFAULT_DURATION_MINUTES = 30;
+const DURATION_PRESETS = [15, 30, 45, 60] as const;
 
 export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
   const [bundles, setBundles] = useState<EssayBundleDraft[]>([]);
@@ -67,7 +69,10 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
         }) => ({
           id: b.id,
           nama_bundle: b.nama_bundle,
-          durasi_menit: Math.min(30, Math.max(1, Number(b.durasi_menit) || 30)),
+          durasi_menit: Math.min(
+            MAX_DURATION_MINUTES,
+            Math.max(1, Number(b.durasi_menit) || DEFAULT_DURATION_MINUTES)
+          ),
           is_active: b.is_active !== false,
           isEditingName: false,
           questions: (b.questions ?? []).map((q) => ({
@@ -97,7 +102,7 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
       ...prev,
       {
         nama_bundle: `Paket Essay ${prev.length + 1}`,
-        durasi_menit: 30,
+        durasi_menit: DEFAULT_DURATION_MINUTES,
         is_active: true,
         isEditingName: true,
         questions: [{ pertanyaan: "", panduan_penilaian: "" }],
@@ -192,7 +197,10 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
       const payload = bundles.map((bundle) => ({
         id: bundle.id,
         nama_bundle: bundle.nama_bundle.trim(),
-        durasi_menit: Math.min(30, Math.max(1, Number(bundle.durasi_menit) || 30)),
+        durasi_menit: Math.min(
+          MAX_DURATION_MINUTES,
+          Math.max(1, Math.round(Number(bundle.durasi_menit) || DEFAULT_DURATION_MINUTES))
+        ),
         is_active: bundle.is_active,
         questions: bundle.questions.map((q) => ({
           id: q.id,
@@ -244,7 +252,7 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
             Bank Soal Tes Essay Kompetensi
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Susun paket soal essay per spesialisasi (maksimal durasi 30 menit). Jawaban pelamar dinilai oleh user pengaju / atasannya.
+            Susun paket soal essay per spesialisasi dengan durasi pengerjaan bebas diatur (1–60 menit / maks. 1 jam). Jawaban pelamar dinilai oleh user pengaju / atasannya.
           </p>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -345,7 +353,6 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
                   )}
                 </div>
 
-                {/* Durasi (Max 30 Menit) & Status Aktif */}
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
                     <Clock size={14} className="text-primary" />
@@ -356,8 +363,8 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
                           key={preset}
                           type="button"
                           onClick={() => updateBundleField(bIdx, "durasi_menit", preset)}
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold tabular-nums transition-colors ${
-                            bundle.durasi_menit === preset
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold font-mono tabular-nums transition-colors ${
+                            Number(bundle.durasi_menit) === preset
                               ? "bg-primary text-white"
                               : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                           }`}
@@ -369,16 +376,43 @@ export default function EssayBundleBuilder({ jobId }: EssayBundleBuilderProps) {
                     <input
                       type="number"
                       min={1}
-                      max={30}
+                      max={MAX_DURATION_MINUTES}
+                      step={1}
+                      placeholder="1-60"
                       value={bundle.durasi_menit}
                       onChange={(e) => {
-                        const raw = parseInt(e.target.value, 10);
-                        const clamped = Number.isNaN(raw) ? 1 : Math.min(30, Math.max(1, raw));
-                        updateBundleField(bIdx, "durasi_menit", clamped);
+                        const val = e.target.value;
+                        if (val === "") {
+                          updateBundleField(bIdx, "durasi_menit", "");
+                          return;
+                        }
+                        const raw = parseInt(val, 10);
+                        if (!Number.isNaN(raw)) {
+                          updateBundleField(
+                            bIdx,
+                            "durasi_menit",
+                            Math.min(MAX_DURATION_MINUTES, Math.max(0, raw))
+                          );
+                        }
                       }}
-                      className="w-14 px-2 py-1 text-xs font-mono font-bold text-center border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-primary"
+                      onBlur={() => {
+                        if (bundle.durasi_menit === "") {
+                          updateBundleField(bIdx, "durasi_menit", DEFAULT_DURATION_MINUTES);
+                          return;
+                        }
+                        if (Number(bundle.durasi_menit) < 1) {
+                          updateBundleField(bIdx, "durasi_menit", 1);
+                          return;
+                        }
+                        if (Number(bundle.durasi_menit) > MAX_DURATION_MINUTES) {
+                          updateBundleField(bIdx, "durasi_menit", MAX_DURATION_MINUTES);
+                        }
+                      }}
+                      className="w-16 px-2 py-1 text-xs font-mono font-bold tabular-nums text-center border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-primary"
                     />
-                    <span className="text-[11px] text-slate-400 font-semibold">mnt</span>
+                    <span className="text-[11px] text-slate-400 font-semibold font-mono tabular-nums">
+                      mnt (maks. 60)
+                    </span>
                   </div>
 
                   <label className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-xl cursor-pointer text-xs font-bold text-slate-700">
