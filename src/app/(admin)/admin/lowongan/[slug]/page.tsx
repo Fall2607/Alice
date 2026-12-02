@@ -48,7 +48,10 @@ import {
   Square,
   BadgeCheck,
   Printer,
+  QrCode,
 } from "lucide-react";
+
+import JobQrModal from "@/app/components/admin/JobQrModal";
 
 import AssessmentSelector from "@/app/components/admin/AssessmentSelector";
 import EssayBundleSelector from "@/app/components/admin/EssayBundleSelector";
@@ -221,6 +224,7 @@ export default function DetailLowonganPage() {
 
   // Tab mode
   const [activeTab, setActiveTab] = useState<"detail" | "assessment">("detail");
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   // Selection states
   const [selectedCandidates, setSelectedCandidates] = useState<string[]>([]);
@@ -633,11 +637,22 @@ export default function DetailLowonganPage() {
           <span>Kembali ke Manajemen Lowongan</span>
         </Link>
 
-        {!canManageLowongan && (
-          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-            <Building2 size={12} /> Mode Penilai / Evaluator Unit
-          </span>
-        )}
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsQrModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all active:scale-[0.98] shadow-xs min-h-[38px]"
+          >
+            <QrCode size={15} />
+            <span>QR Code Lowongan</span>
+          </button>
+
+          {!canManageLowongan && (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+              <Building2 size={12} /> Mode Penilai / Evaluator Unit
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Layer 1: Hero Banner Informasi Lowongan */}
@@ -1914,6 +1929,22 @@ export default function DetailLowonganPage() {
           </div>
         </div>
       </StandardModal>
+
+      <JobQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        job={
+          job
+            ? {
+                id: job.id,
+                title: job.title,
+                category: job.category,
+                unit: job.unit_name,
+                status: job.status,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

@@ -31,9 +31,11 @@ import {
   Layers,
   Sparkles,
   ExternalLink,
+  QrCode,
 } from "lucide-react";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
 import Pagination from "@/app/components/admin/Pagination";
+import JobQrModal, { type JobQrTarget } from "@/app/components/admin/JobQrModal";
 import { showSuccessToast, showErrorToast } from "@/app/components/admin/Alert";
 import { getAuthHeaders } from "@/app/lib/adminFetch";
 import Swal from "sweetalert2";
@@ -175,9 +177,10 @@ export default function JobManagementPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
-  // Modal edit states
+  // Modal edit & QR states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState<JobOpening | null>(null);
+  const [qrJobTarget, setQrJobTarget] = useState<JobQrTarget | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [editForm, setEditForm] = useState({
     title: "",
@@ -792,6 +795,24 @@ export default function JobManagementPage() {
                             <Eye size={16} />
                           </Link>
 
+                          {/* Tombol Download QR Code Lowongan */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQrJobTarget({
+                                id: job.id,
+                                title: job.title,
+                                category: job.category,
+                                unit: job.requester_department || job.unit_name,
+                                status: job.status,
+                              })
+                            }
+                            className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer inline-flex items-center justify-center"
+                            title="Download QR Code Lowongan"
+                          >
+                            <QrCode size={16} />
+                          </button>
+
                           {/* Tombol Khusus HC */}
                           {canManageLowongan && (
                             <>
@@ -957,6 +978,13 @@ export default function JobManagementPage() {
           </div>
         </form>
       </StandardModal>
+
+      {/* MODAL: DOWNLOAD QR CODE LOWONGAN */}
+      <JobQrModal
+        isOpen={Boolean(qrJobTarget)}
+        onClose={() => setQrJobTarget(null)}
+        job={qrJobTarget}
+      />
     </div>
   );
 }
