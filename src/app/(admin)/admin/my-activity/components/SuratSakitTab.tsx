@@ -16,14 +16,27 @@ import {
   Trash2,
   Eye,
   X,
-  ShieldCheck,
   Clock,
   ExternalLink,
+  Users,
+  UserCheck,
 } from "lucide-react";
 import Select, { type StylesConfig } from "react-select";
+import DatePicker, { registerLocale } from "react-datepicker";
+import "react-datepicker/dist/react-datepicker.css";
+import { id as idLocale } from "date-fns/locale/id";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
+
+registerLocale("id", idLocale);
+
+function formatYmd(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -36,8 +49,17 @@ interface SelectOption {
 
 interface SuratSakitItem {
   readonly id: string;
+  readonly karyawan_id: string;
+  readonly nama_lengkap?: string;
+  readonly nip?: string | null;
+  readonly reported_by_id?: string | null;
+  readonly nama_pelapor?: string | null;
+  readonly delegasi_karyawan_id?: string | null;
+  readonly nama_delegasi?: string | null;
+  readonly is_delegasi_lembur?: boolean;
   readonly tanggal_mulai: string;
   readonly tanggal_selesai: string;
+  readonly tanggal_kembali_kerja?: string | null;
   readonly jumlah_hari: number;
   readonly jenis_faskes: string;
   readonly nama_faskes: string;
@@ -53,6 +75,26 @@ interface SuratSakitItem {
   readonly nama_acc_atasan?: string | null;
   readonly nama_acc_hc?: string | null;
   readonly rejected_by?: string | null;
+}
+
+interface EmployeeOption {
+  readonly id: string;
+  readonly nama_lengkap: string;
+  readonly nip: string | null;
+  readonly nama_level: string | null;
+  readonly nama_jabatan: string | null;
+  readonly nama_departemen: string | null;
+}
+
+interface ShiftCoverageInfo {
+  readonly datesWithShift: ReadonlyArray<{
+    readonly tanggal: string;
+    readonly nama_shift: string;
+    readonly jam_masuk: string;
+    readonly jam_keluar: string;
+    readonly is_cross_day: boolean;
+  }>;
+  readonly datesWithoutShift: readonly string[];
 }
 
 const FASKES_OPTIONS: readonly SelectOption[] = [
@@ -110,6 +152,8 @@ export default function SuratSakitTab() {
     tanggal_selesai: "",
     diagnosa: "",
   });
+  const [restRange, setRestRange] = useState<[Date | null, Date | null]>([null, null]);
+  const [returnWorkDate, setReturnWorkDate] = useState<Date | null>(null);
 
   const [uploadedFile, setUploadedFile] = useState<{
     readonly file: File;
@@ -123,6 +167,19 @@ export default function SuratSakitTab() {
     readonly text: string;
   } | null>(null);
 
+  const [selfKaryawanId, setSelfKaryawanId] = useState<string>("");
+  const [selfName, setSelfName] = useState<string>("Diri Sendiri");
+  const [canReportSubordinates, setCanReportSubordinates] = useState(false);
+  const [subordinates, setSubordinates] = useState<readonly EmployeeOption[]>([]);
+  const [delegationCandidates, setDelegationCandidates] = useState<readonly EmployeeOption[]>([]);
+  const [targetKaryawanId, setTargetKaryawanId] = useState<string>("");
+  const [delegasiKaryawanId, setDelegasiKaryawanId] = useState<string>("");
+  const [isDelegasiLembur, setIsDelegasiLembur] = useState<boolean>(false);
+  const [delegasiJamMulai, setDelegasiJamMulai] = useState<string>("");
+  const [delegasiJamSelesai, setDelegasiJamSelesai] = useState<string>("");
+  const [shiftCoverage, setShiftCoverage] = useState<ShiftCoverageInfo | null>(null);
+  const [isCheckingShift, setIsCheckingShift] = useState(false);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -133,9 +190,12 @@ export default function SuratSakitTab() {
       const user = JSON.parse(userString);
       if (!user.karyawan_id) return;
 
-      const res = await fetch(`/api/surat-sakit?karyawan_id=${user.karyawan_id}`, {
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `/api/surat-sakit?karyawan_id=${user.karyawan_id}&include_reported=true`,
+        {
+          cache: "no-store",
+        }
+      );
       if (res.ok) {
         const data: SuratSakitItem[] = await res.json();
         setHistoryList(data);
@@ -147,9 +207,86 @@ export default function SuratSakitTab() {
     }
   }, []);
 
+  const fetchReportingOptions = useCallback(async () => {
+    try {
+      const userString = localStorage.getItem("user");
+      if (!userString) return;
+      const user = JSON.parse(userString);
+      if (!user.karyawan_id) return;
+
+      setSelfKaryawanId(user.karyawan_id);
+      setTargetKaryawanId((prev) => prev || user.karyawan_id);
+
+      const res = await fetch(
+        `/api/surat-sakit/options?karyawan_id=${user.karyawan_id}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setSelfName(data.self?.nama_lengkap || user.nama_lengkap || "Diri Sendiri");
+      setCanReportSubordinates(Boolean(data.canReportSubordinates));
+      setSubordinates(Array.isArray(data.subordinates) ? data.subordinates : []);
+      setDelegationCandidates(
+        Array.isArray(data.delegationCandidates) ? data.delegationCandidates : []
+      );
+    } catch (error) {
+      console.error("Gagal memuat opsi pelaporan surat sakit:", error);
+    }
+  }, []);
+
   useEffect(() => {
     fetchSuratSakitHistory();
-  }, [fetchSuratSakitHistory]);
+    fetchReportingOptions();
+  }, [fetchSuratSakitHistory, fetchReportingOptions]);
+
+  const isReportingForSubordinate = Boolean(
+    canReportSubordinates &&
+      selfKaryawanId &&
+      targetKaryawanId &&
+      targetKaryawanId !== selfKaryawanId
+  );
+
+  useEffect(() => {
+    if (
+      !isReportingForSubordinate ||
+      !isDelegasiLembur ||
+      !selfKaryawanId ||
+      !targetKaryawanId ||
+      !formState.tanggal_mulai ||
+      !formState.tanggal_selesai
+    ) {
+      setShiftCoverage(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsCheckingShift(true);
+    fetch(
+      `/api/surat-sakit/options?karyawan_id=${encodeURIComponent(selfKaryawanId)}&target_karyawan_id=${encodeURIComponent(targetKaryawanId)}&tanggal_mulai=${encodeURIComponent(formState.tanggal_mulai)}&tanggal_selesai=${encodeURIComponent(formState.tanggal_selesai)}`,
+      { signal: controller.signal, cache: "no-store" }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.shiftCoverage) {
+          setShiftCoverage(data.shiftCoverage);
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== "AbortError") {
+          console.error("Gagal memeriksa jadwal shift:", err);
+        }
+      })
+      .finally(() => setIsCheckingShift(false));
+
+    return () => controller.abort();
+  }, [
+    isReportingForSubordinate,
+    isDelegasiLembur,
+    selfKaryawanId,
+    targetKaryawanId,
+    formState.tanggal_mulai,
+    formState.tanggal_selesai,
+  ]);
 
   useGSAP(
     () => {
@@ -169,12 +306,16 @@ export default function SuratSakitTab() {
 
   const durasiHari = useMemo(() => {
     if (!formState.tanggal_mulai || !formState.tanggal_selesai) return null;
-    const start = new Date(formState.tanggal_mulai);
-    const end = new Date(formState.tanggal_selesai);
+    const start = new Date(`${formState.tanggal_mulai}T00:00:00`);
+    const end = new Date(`${formState.tanggal_selesai}T00:00:00`);
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return null;
     const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
     return diffDays;
   }, [formState.tanggal_mulai, formState.tanggal_selesai]);
+
+  const tanggalKembaliKerja = useMemo(() => {
+    return returnWorkDate ? formatYmd(returnWorkDate) : "";
+  }, [returnWorkDate]);
 
   const totalHariTerlapor = useMemo(() => {
     return historyList
@@ -217,7 +358,15 @@ export default function SuratSakitTab() {
     if (!durasiHari || durasiHari <= 0) {
       setFeedbackMsg({
         type: "error",
-        text: "Tanggal selesai istirahat harus sama atau setelah tanggal mulai sakit.",
+        text: "Pilih tanggal istirahat sakit terlebih dahulu.",
+      });
+      return;
+    }
+
+    if (!tanggalKembaliKerja) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Pilih tanggal kembali kerja terlebih dahulu.",
       });
       return;
     }
@@ -247,6 +396,32 @@ export default function SuratSakitTab() {
       return;
     }
 
+    const effectiveTargetId =
+      canReportSubordinates && targetKaryawanId ? targetKaryawanId : user.karyawan_id;
+    const isSubordinateMode = effectiveTargetId !== user.karyawan_id;
+
+    if (isSubordinateMode && !delegasiKaryawanId) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Pilih karyawan delegasi pengganti terlebih dahulu sebelum mengirim laporan.",
+      });
+      return;
+    }
+
+    if (
+      isSubordinateMode &&
+      isDelegasiLembur &&
+      shiftCoverage &&
+      shiftCoverage.datesWithoutShift.length > 0 &&
+      (!delegasiJamMulai || !delegasiJamSelesai)
+    ) {
+      setFeedbackMsg({
+        type: "error",
+        text: "Isi jam mulai dan jam selesai lembur manual karena karyawan belum memiliki jadwal shift pada tanggal tersebut.",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       // 1. Upload berkas SKD ke Mini Server Proxmox (subfolder: uploads/surat-sakit)
@@ -271,12 +446,20 @@ export default function SuratSakitTab() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          karyawan_id: user.karyawan_id,
+          karyawan_id: effectiveTargetId,
+          reported_by_id: user.karyawan_id,
+          delegasi_karyawan_id: isSubordinateMode ? delegasiKaryawanId : null,
+          is_delegasi_lembur: isSubordinateMode ? isDelegasiLembur : false,
+          delegasi_jam_mulai:
+            isSubordinateMode && isDelegasiLembur ? delegasiJamMulai || null : null,
+          delegasi_jam_selesai:
+            isSubordinateMode && isDelegasiLembur ? delegasiJamSelesai || null : null,
           jenis_faskes: formState.jenis_faskes,
           nama_faskes: formState.nama_faskes,
           nama_dokter: formState.nama_dokter,
           tanggal_mulai: formState.tanggal_mulai,
           tanggal_selesai: formState.tanggal_selesai,
+          tanggal_kembali_kerja: tanggalKembaliKerja || null,
           jumlah_hari: durasiHari,
           diagnosa: formState.diagnosa,
           file_url: uploadData.url,
@@ -298,6 +481,14 @@ export default function SuratSakitTab() {
         tanggal_selesai: "",
         diagnosa: "",
       });
+      setRestRange([null, null]);
+      setReturnWorkDate(null);
+      setTargetKaryawanId(user.karyawan_id);
+      setDelegasiKaryawanId("");
+      setIsDelegasiLembur(false);
+      setDelegasiJamMulai("");
+      setDelegasiJamSelesai("");
+      setShiftCoverage(null);
       setUploadedFile(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
@@ -307,7 +498,9 @@ export default function SuratSakitTab() {
 
       setFeedbackMsg({
         type: "success",
-        text: "Surat Sakit berhasil dikirim! Jadwal Anda pada tanggal tersebut telah otomatis diplot sebagai Sakit dan menunggu ACC Atasan Langsung.",
+        text:
+          saveData.message ||
+          "Surat Sakit berhasil dikirim! Jadwal pada tanggal tersebut telah otomatis diplot sebagai Sakit.",
       });
     } catch (err) {
       setFeedbackMsg({
@@ -329,20 +522,14 @@ export default function SuratSakitTab() {
       {/* Sisi Kiri: Formulir Pelaporan Surat Sakit */}
       <div className="lg:col-span-8">
         <div className="gsap-skd-form bg-white rounded-2xl shadow-xs border border-slate-200/80 p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-xl font-bold text-primary-dark tracking-tight flex items-center gap-2.5">
-                <FileHeart className="text-primary" size={21} />
-                <span>Pelaporan &amp; Unggah Surat Keterangan Sakit</span>
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
-                Saat dikirim, jadwal dinas Anda pada tanggal sakit otomatis terplot sebagai <strong>Sakit</strong> di absensi. Persetujuan cukup <strong>1 level Atasan Langsung</strong> dan diketahui oleh <strong>HC</strong>.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-primary border border-blue-200/70 text-[11px] font-bold shrink-0 self-start sm:self-center">
-              <ShieldCheck size={14} />
-              <span>Auto-Plot Sakit &amp; 1-Level ACC</span>
-            </span>
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="text-xl font-bold text-primary-dark tracking-tight flex items-center gap-2.5">
+              <FileHeart className="text-primary" size={21} />
+              <span>Pelaporan &amp; Unggah Surat Keterangan Sakit</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
+              Lampirkan surat keterangan dokter sesuai periode istirahat medis.
+            </p>
           </div>
 
           <form className="space-y-5" onSubmit={handleSubmit}>
@@ -361,6 +548,52 @@ export default function SuratSakitTab() {
                 )}
                 <span>{feedbackMsg.text}</span>
               </div>
+            )}
+
+            {/* Selector Pelaporan Untuk (Koordinator & Supervisor) */}
+            {canReportSubordinates && (
+              <fieldset className="fieldset bg-slate-50/80 border border-slate-200 rounded-2xl p-4">
+                <legend className="fieldset-legend text-xs font-bold text-slate-700 px-1 flex items-center gap-1.5">
+                  <Users size={14} className="text-[#0173b6]" />
+                  <span>Laporkan Surat Sakit Untuk</span>
+                </legend>
+                <Select<SelectOption, false>
+                  instanceId="target-karyawan-select"
+                  options={[
+                    { value: selfKaryawanId, label: `Diri Sendiri (${selfName})` },
+                    ...subordinates.map((sub) => ({
+                      value: sub.id,
+                      label: `${sub.nama_lengkap}${sub.nip ? ` (${sub.nip})` : ""}${
+                        sub.nama_level ? ` — ${sub.nama_level}` : ""
+                      }`,
+                    })),
+                  ]}
+                  value={
+                    targetKaryawanId === selfKaryawanId || !targetKaryawanId
+                      ? { value: selfKaryawanId, label: `Diri Sendiri (${selfName})` }
+                      : (() => {
+                          const found = subordinates.find((s) => s.id === targetKaryawanId);
+                          return found
+                            ? {
+                                value: found.id,
+                                label: `${found.nama_lengkap}${
+                                  found.nip ? ` (${found.nip})` : ""
+                                }${found.nama_level ? ` — ${found.nama_level}` : ""}`,
+                              }
+                            : { value: selfKaryawanId, label: `Diri Sendiri (${selfName})` };
+                        })()
+                  }
+                  onChange={(opt) => {
+                    const nextId = opt?.value || selfKaryawanId;
+                    setTargetKaryawanId(nextId);
+                    if (nextId === selfKaryawanId || nextId === delegasiKaryawanId) {
+                      setDelegasiKaryawanId("");
+                    }
+                  }}
+                  styles={selectStyles}
+                  isSearchable
+                />
+              </fieldset>
             )}
 
             {/* Baris 1: Jenis Faskes & Nama Faskes */}
@@ -424,40 +657,77 @@ export default function SuratSakitTab() {
               />
             </div>
 
-            {/* Baris 3: Tanggal Mulai & Tanggal Selesai */}
+            {/* Baris 3: Tanggal Istirahat (Range) & Tanggal Kembali Kerja */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Calendar size={13} className="text-primary" />
-                  <span>Tanggal Mulai Istirahat</span>
+                  <span>Tanggal Istirahat (Sakit)</span>
                   <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={formState.tanggal_mulai}
-                  onChange={(e) =>
-                    setFormState({ ...formState, tanggal_mulai: e.target.value })
-                  }
+                <DatePicker
+                  selectsRange
+                  startDate={restRange[0]}
+                  endDate={restRange[1]}
+                  onChange={(update: [Date | null, Date | null]) => {
+                    const [start, end] = update;
+                    setRestRange([start, end]);
+                    if (!start) {
+                      setFormState((prev) => ({
+                        ...prev,
+                        tanggal_mulai: "",
+                        tanggal_selesai: "",
+                      }));
+                      return;
+                    }
+                    const startStr = formatYmd(start);
+                    const endStr = end ? formatYmd(end) : startStr;
+                    setFormState((prev) => ({
+                      ...prev,
+                      tanggal_mulai: startStr,
+                      tanggal_selesai: endStr,
+                    }));
+                  }}
+                  locale="id"
+                  dateFormat="dd MMM yyyy"
+                  isClearable
+                  placeholderText="Pilih 1 tanggal atau rentang tanggal..."
+                  wrapperClassName="w-full"
                   className="w-full px-4 py-2.5 min-h-[44px] bg-slate-50/80 border border-slate-200/90 rounded-xl font-bold text-slate-800 text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono tabular-nums"
                 />
+                <p className="text-[11px] text-slate-500">
+                  Klik 1 tanggal untuk 1 hari sakit, atau klik tanggal awal &amp; akhir untuk rentang istirahat.
+                </p>
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <Calendar size={13} className="text-primary" />
-                  <span>Tanggal Selesai Istirahat</span>
+                  <Calendar size={13} className="text-emerald-600" />
+                  <span>Tanggal Kembali Kerja</span>
                   <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={formState.tanggal_selesai}
-                  onChange={(e) =>
-                    setFormState({ ...formState, tanggal_selesai: e.target.value })
+                <DatePicker
+                  selected={returnWorkDate}
+                  onChange={(date: Date | null) => setReturnWorkDate(date)}
+                  minDate={
+                    formState.tanggal_selesai
+                      ? (() => {
+                          const d = new Date(`${formState.tanggal_selesai}T00:00:00`);
+                          d.setDate(d.getDate() + 1);
+                          return d;
+                        })()
+                      : undefined
                   }
+                  locale="id"
+                  dateFormat="dd MMM yyyy"
+                  isClearable
+                  placeholderText="Pilih tanggal kembali kerja..."
+                  wrapperClassName="w-full"
                   className="w-full px-4 py-2.5 min-h-[44px] bg-slate-50/80 border border-slate-200/90 rounded-xl font-bold text-slate-800 text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono tabular-nums"
                 />
+                <p className="text-[11px] text-slate-500">
+                  Pilih manual sesuai jadwal masuk kembali (mis. bila ada lepas/libur setelah sakit).
+                </p>
               </div>
             </div>
 
@@ -471,6 +741,156 @@ export default function SuratSakitTab() {
                 <span className="font-mono font-bold text-primary text-sm tabular-nums">
                   {durasiHari} Hari Kalender
                 </span>
+              </div>
+            )}
+
+            {/* Panel Delegasi & Opsi Lembur (Saat Koor/SPV Melaporkan Bawahan) */}
+            {isReportingForSubordinate && (
+              <div className="p-4 sm:p-5 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                      <UserCheck size={14} className="text-[#0173b6]" />
+                      <span>Delegasi Pengganti &amp; Pengaturan Lembur</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Pilih rekan pengganti untuk meng-cover tugas karyawan yang sakit dan tentukan apakah dihitung sebagai lembur.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    Delegasi Kepada <span className="text-rose-500">*</span>
+                  </label>
+                  <Select<SelectOption, false>
+                    instanceId="delegasi-karyawan-select"
+                    placeholder="Pilih karyawan pengganti..."
+                    options={delegationCandidates
+                      .filter((cand) => cand.id !== targetKaryawanId)
+                      .map((cand) => ({
+                        value: cand.id,
+                        label: `${cand.nama_lengkap}${cand.nip ? ` (${cand.nip})` : ""}${
+                          cand.nama_jabatan ? ` — ${cand.nama_jabatan}` : ""
+                        }`,
+                      }))}
+                    value={
+                      (() => {
+                        const found = delegationCandidates.find(
+                          (c) => c.id === delegasiKaryawanId
+                        );
+                        return found
+                          ? {
+                              value: found.id,
+                              label: `${found.nama_lengkap}${
+                                found.nip ? ` (${found.nip})` : ""
+                              }${found.nama_jabatan ? ` — ${found.nama_jabatan}` : ""}`,
+                            }
+                          : null;
+                      })()
+                    }
+                    onChange={(opt) => setDelegasiKaryawanId(opt?.value || "")}
+                    styles={selectStyles}
+                    isSearchable
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-700">
+                    Status Lembur Delegasi
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsDelegasiLembur(false)}
+                      className={`btn min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${
+                        !isDelegasiLembur
+                          ? "btn-neutral text-white"
+                          : "btn-outline border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      Tidak Dijadikan Lembur
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsDelegasiLembur(true)}
+                      className={`btn min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${
+                        isDelegasiLembur
+                          ? "bg-[#0173b6] hover:bg-[#05445e] text-white border-[#0173b6]"
+                          : "btn-outline border-slate-200 bg-white text-slate-700 hover:bg-sky-50"
+                      }`}
+                    >
+                      Jadikan Lembur (Masuk Ajuan Lembur)
+                    </button>
+                  </div>
+                </div>
+
+                {isDelegasiLembur && (
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
+                    {isCheckingShift ? (
+                      <div className="flex items-center gap-2 text-slate-500">
+                        <Loader2 size={14} className="animate-spin text-[#0173b6]" />
+                        <span>Memeriksa jadwal shift karyawan yang sakit...</span>
+                      </div>
+                    ) : shiftCoverage ? (
+                      <>
+                        {shiftCoverage.datesWithShift.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="font-bold text-emerald-700">
+                              Jam lembur otomatis mengikuti jadwal shift:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {shiftCoverage.datesWithShift.map((s) => (
+                                <span
+                                  key={s.tanggal}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono tabular-nums text-[11px] font-semibold"
+                                >
+                                  {s.tanggal}: {s.nama_shift} ({s.jam_masuk.slice(0, 5)}–
+                                  {s.jam_keluar.slice(0, 5)})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {shiftCoverage.datesWithoutShift.length > 0 && (
+                          <div className="space-y-2.5 pt-1">
+                            <p className="font-bold text-amber-700">
+                              Tanggal tanpa jadwal shift ({shiftCoverage.datesWithoutShift.join(", ")}). Isi jam lembur manual:
+                            </p>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-bold text-slate-600">
+                                  Jam Mulai Lembur
+                                </label>
+                                <input
+                                  type="time"
+                                  value={delegasiJamMulai}
+                                  onChange={(e) => setDelegasiJamMulai(e.target.value)}
+                                  className="w-full px-3 py-2 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl font-mono tabular-nums font-bold text-slate-800"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-bold text-slate-600">
+                                  Jam Selesai Lembur
+                                </label>
+                                <input
+                                  type="time"
+                                  value={delegasiJamSelesai}
+                                  onChange={(e) => setDelegasiJamSelesai(e.target.value)}
+                                  className="w-full px-3 py-2 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl font-mono tabular-nums font-bold text-slate-800"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-slate-500">
+                        Isi tanggal mulai dan selesai sakit untuk mendeteksi jam shift otomatis.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -660,18 +1080,31 @@ export default function SuratSakitTab() {
                         {item.jenis_faskes}
                       </span>
                       <p className="text-xs font-bold text-slate-900 font-mono tabular-nums">
-                        {new Date(item.tanggal_mulai).toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                        })}{" "}
-                        –{" "}
-                        {new Date(item.tanggal_selesai).toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}{" "}
+                        {item.tanggal_mulai === item.tanggal_selesai
+                          ? new Date(item.tanggal_mulai).toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })
+                          : `${new Date(item.tanggal_mulai).toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                            })} – ${new Date(item.tanggal_selesai).toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}`}{" "}
                         ({item.jumlah_hari} Hari)
                       </p>
+                      {item.tanggal_kembali_kerja && (
+                        <p className="text-[10px] font-mono tabular-nums text-emerald-700 font-semibold mt-0.5">
+                          Kembali kerja:{" "}
+                          {new Date(`${item.tanggal_kembali_kerja}T00:00:00`).toLocaleDateString(
+                            "id-ID",
+                            { day: "numeric", month: "short", year: "numeric" }
+                          )}
+                        </p>
+                      )}
                     </div>
                     <span
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
@@ -697,6 +1130,17 @@ export default function SuratSakitTab() {
                       &quot;{item.diagnosa}&quot;
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                      {item.karyawan_id !== selfKaryawanId && item.nama_lengkap && (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-50 text-[#0173b6] border border-sky-200/70 font-bold">
+                          Untuk: {item.nama_lengkap}
+                        </span>
+                      )}
+                      {item.nama_delegasi && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-semibold">
+                          Delegasi: {item.nama_delegasi}
+                          {item.is_delegasi_lembur ? " (Lembur)" : ""}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 font-bold">
                         ✓ Terplot Sakit di Jadwal
                       </span>

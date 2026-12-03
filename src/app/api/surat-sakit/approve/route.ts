@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import { ensureSuratSakitTable } from "../route";
 import { injectSakitToShift, restoreShiftFromSakit } from "../inject-shift";
+import {
+  createDelegasiOvertimeEntries,
+  resolveShiftSlotsForSickEmployee,
+  type ResolvedOvertimeSlot,
+} from "@/app/lib/suratSakitDelegation";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +26,17 @@ export async function POST(request: NextRequest) {
     await ensureSuratSakitTable();
 
     const body = await request.json();
-    const { surat_sakit_id, action, approver_id, is_hc, catatan } = body;
+    const {
+      surat_sakit_id,
+      action,
+      approver_id,
+      is_hc,
+      catatan,
+      delegasi_karyawan_id,
+      is_delegasi_lembur,
+      delegasi_jam_mulai,
+      delegasi_jam_selesai,
+    } = body;
 
     if (!surat_sakit_id || !["approve", "reject"].includes(action)) {
       return NextResponse.json(
@@ -142,6 +157,57 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const effectiveDelegasiId: string | null =
+        delegasi_karyawan_id || skd.delegasi_karyawan_id || null;
+      if (!effectiveDelegasiId) {
+        return NextResponse.json(
+          {
+            message:
+              "Atasan wajib memilih delegasi pengganti sebelum menyetujui surat sakit.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (effectiveDelegasiId === skd.karyawan_id) {
+        return NextResponse.json(
+          {
+            message:
+              "Delegasi pengganti tidak boleh sama dengan karyawan yang sedang sakit.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const shouldCreateOvertime = Boolean(is_delegasi_lembur);
+      let resolvedOvertimeSlots: readonly ResolvedOvertimeSlot[] = [];
+
+      if (shouldCreateOvertime) {
+        const slotClient = await pool.connect();
+        try {
+          const resolved = await resolveShiftSlotsForSickEmployee({
+            client: slotClient,
+            karyawanId: skd.karyawan_id,
+            tanggalMulai: skd.tanggal_mulai,
+            tanggalSelesai: skd.tanggal_selesai,
+            backupJadwal: skd.backup_jadwal,
+            fallbackJamMulai: delegasi_jam_mulai || null,
+            fallbackJamSelesai: delegasi_jam_selesai || null,
+          });
+          if (resolved.missingDates.length > 0) {
+            return NextResponse.json(
+              {
+                message: `Karyawan tidak memiliki jadwal shift pada tanggal ${resolved.missingDates.join(", ")}. Isi jam mulai & selesai lembur manual.`,
+              },
+              { status: 400 }
+            );
+          }
+          resolvedOvertimeSlots = resolved.slots;
+        } finally {
+          slotClient.release();
+        }
+      }
+
       // Cukup 1 level atasan saja: tidak ada tahap Menunggu SPV.
       // Setelah di-ACC atasan langsung (baik Koordinator, SPV, atau Kabid), langsung diteruskan ke HC untuk diketahui.
       const nextStatus = isApplicantHC ? "Disetujui" : "Menunggu HC";
@@ -152,10 +218,23 @@ export async function POST(request: NextRequest) {
              atasan_approved_by_id = $2,
              atasan_approved_at = NOW(),
              catatan_verifikasi = COALESCE($3, catatan_verifikasi),
+             delegasi_karyawan_id = $4,
+             is_delegasi_lembur = $5,
+             delegasi_jam_mulai = $6,
+             delegasi_jam_selesai = $7,
              updated_at = NOW()
-         WHERE id = $4
+         WHERE id = $8
          RETURNING *`,
-        [nextStatus, approver_id || null, catatan || null, surat_sakit_id]
+        [
+          nextStatus,
+          approver_id || null,
+          catatan || null,
+          effectiveDelegasiId,
+          shouldCreateOvertime,
+          shouldCreateOvertime ? delegasi_jam_mulai || null : null,
+          shouldCreateOvertime ? delegasi_jam_selesai || null : null,
+          surat_sakit_id,
+        ]
       );
 
       // Pastikan jadwal shift Sakit tetap terplot
@@ -166,12 +245,36 @@ export async function POST(request: NextRequest) {
         tanggalSelesai: skd.tanggal_selesai,
       });
 
+      let overtimeCreatedCount = 0;
+      if (shouldCreateOvertime && resolvedOvertimeSlots.length > 0) {
+        const otClient = await pool.connect();
+        try {
+          await otClient.query("BEGIN");
+          overtimeCreatedCount = await createDelegasiOvertimeEntries({
+            client: otClient,
+            delegasiKaryawanId: effectiveDelegasiId,
+            sickEmployeeName: skd.nama_lengkap,
+            assignerId: approver_id || null,
+            slots: resolvedOvertimeSlots,
+          });
+          await otClient.query("COMMIT");
+        } catch (otErr) {
+          await otClient.query("ROLLBACK");
+          throw otErr;
+        } finally {
+          otClient.release();
+        }
+      }
+
       return NextResponse.json({
         message:
-          nextStatus === "Menunggu HC"
-            ? "Surat sakit disetujui oleh Atasan Langsung dan diteruskan untuk diketahui HC."
-            : "Surat sakit telah disetujui sepenuhnya.",
+          overtimeCreatedCount > 0
+            ? `Surat sakit disetujui, delegasi ditetapkan, dan ${overtimeCreatedCount} jadwal lembur otomatis masuk ke Ajuan Lembur.`
+            : nextStatus === "Menunggu HC"
+            ? "Surat sakit disetujui oleh Atasan Langsung dengan delegasi dan diteruskan untuk diketahui HC."
+            : "Surat sakit telah disetujui sepenuhnya dengan delegasi.",
         data: updateRes.rows[0],
+        overtimeCreatedCount,
       });
     }
 

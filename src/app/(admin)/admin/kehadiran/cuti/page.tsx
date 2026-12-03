@@ -79,11 +79,17 @@ interface SuratSakitRecord {
   jabatan_atasan?: string;
   nama_acc_atasan?: string;
   nama_acc_hc?: string;
+  reported_by_id?: string | null;
+  nama_pelapor?: string | null;
+  delegasi_karyawan_id?: string | null;
+  nama_delegasi?: string | null;
+  is_delegasi_lembur?: boolean;
   jenis_faskes: string;
   nama_faskes: string;
   nama_dokter: string;
   tanggal_mulai: string;
   tanggal_selesai: string;
+  tanggal_kembali_kerja?: string | null;
   jumlah_hari: number;
   diagnosa: string;
   file_url: string;
@@ -118,6 +124,23 @@ export default function ApprovalCutiPage() {
 
   const [pendingLeaves, setPendingLeaves] = useState<CutiRecord[]>([]);
   const [pendingSuratSakit, setPendingSuratSakit] = useState<SuratSakitRecord[]>([]);
+  const [approveSkdModal, setApproveSkdModal] = useState<SuratSakitRecord | null>(null);
+  const [skdDelegasiOptions, setSkdDelegasiOptions] = useState<FormOption[]>([]);
+  const [selectedSkdDelegasi, setSelectedSkdDelegasi] = useState<FormOption | null>(null);
+  const [skdIsLembur, setSkdIsLembur] = useState(false);
+  const [skdJamMulai, setSkdJamMulai] = useState("");
+  const [skdJamSelesai, setSkdJamSelesai] = useState("");
+  const [skdShiftCoverage, setSkdShiftCoverage] = useState<{
+    datesWithShift: Array<{
+      tanggal: string;
+      nama_shift: string;
+      jam_masuk: string;
+      jam_keluar: string;
+    }>;
+    datesWithoutShift: string[];
+  } | null>(null);
+  const [isLoadingSkdModal, setIsLoadingSkdModal] = useState(false);
+  const [isSubmittingSkdApprove, setIsSubmittingSkdApprove] = useState(false);
   const [approvedLeaves, setApprovedLeaves] = useState<CutiRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCalendarLoading, setIsCalendarLoading] = useState(false);
@@ -342,6 +365,56 @@ export default function ApprovalCutiPage() {
     const isApprove = action === "approve";
     const isHCStep = skd.status === "Menunggu HC" || skd.status === "Menunggu Verifikasi HC";
 
+    // Jika tahap Atasan Langsung dan belum ada delegasi, buka modal penentuan delegasi + lembur
+    if (isApprove && !isHCStep) {
+      setApproveSkdModal(skd);
+      setSelectedSkdDelegasi(null);
+      setSkdIsLembur(false);
+      setSkdJamMulai("");
+      setSkdJamSelesai("");
+      setSkdShiftCoverage(null);
+      setIsLoadingSkdModal(true);
+
+      try {
+        const res = await fetch(
+          `${baseUrl}/surat-sakit/options?karyawan_id=${encodeURIComponent(
+            userInfo?.karyawan_id || skd.atasan_id || skd.karyawan_id
+          )}&target_karyawan_id=${encodeURIComponent(
+            skd.karyawan_id
+          )}&tanggal_mulai=${encodeURIComponent(
+            skd.tanggal_mulai
+          )}&tanggal_selesai=${encodeURIComponent(
+            skd.tanggal_selesai
+          )}&surat_sakit_id=${encodeURIComponent(skd.id)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const cands = Array.isArray(data.delegationCandidates)
+            ? data.delegationCandidates
+            : [];
+          setSkdDelegasiOptions(
+            cands
+              .filter((c: { id: string }) => c.id !== skd.karyawan_id)
+              .map((c: { id: string; nama_lengkap: string; nip?: string | null; nama_jabatan?: string | null }) => ({
+                value: c.id,
+                label: `${c.nama_lengkap}${c.nip ? ` (${c.nip})` : ""}${
+                  c.nama_jabatan ? ` — ${c.nama_jabatan}` : ""
+                }`,
+              }))
+          );
+          if (data.shiftCoverage) {
+            setSkdShiftCoverage(data.shiftCoverage);
+          }
+        }
+      } catch (err) {
+        console.error("Gagal memuat opsi delegasi surat sakit:", err);
+      } finally {
+        setIsLoadingSkdModal(false);
+      }
+      return;
+    }
+
     const result = await Swal.fire({
       title: isApprove
         ? isHCStep
@@ -399,6 +472,64 @@ export default function ApprovalCutiPage() {
     } catch (err) {
       console.error(err);
       showErrorToast("Terjadi kesalahan jaringan saat memproses surat sakit.");
+    }
+  };
+
+  const handleConfirmApproveSkdWithDelegation = async () => {
+    if (!approveSkdModal) return;
+    if (!selectedSkdDelegasi?.value) {
+      showErrorToast("Pilih karyawan delegasi pengganti terlebih dahulu.");
+      return;
+    }
+    if (
+      skdIsLembur &&
+      skdShiftCoverage &&
+      skdShiftCoverage.datesWithoutShift.length > 0 &&
+      (!skdJamMulai || !skdJamSelesai)
+    ) {
+      showErrorToast(
+        "Isi jam mulai & selesai lembur manual karena tanggal sakit belum memiliki jadwal shift."
+      );
+      return;
+    }
+
+    setIsSubmittingSkdApprove(true);
+    try {
+      const userRole = (userInfo?.role || "").toLowerCase();
+      const isHC =
+        userRole === "hc" ||
+        userRole === "human capital" ||
+        userRole.includes("hrd") ||
+        userRole === "admin";
+
+      const res = await fetch(`${baseUrl}/surat-sakit/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          surat_sakit_id: approveSkdModal.id,
+          action: "approve",
+          approver_id: userInfo?.karyawan_id,
+          is_hc: isHC,
+          delegasi_karyawan_id: String(selectedSkdDelegasi.value),
+          is_delegasi_lembur: skdIsLembur,
+          delegasi_jam_mulai: skdIsLembur ? skdJamMulai || null : null,
+          delegasi_jam_selesai: skdIsLembur ? skdJamSelesai || null : null,
+        }),
+      });
+
+      const resData = await res.json();
+      if (res.ok) {
+        showSuccessToast(resData.message || "Surat sakit berhasil disetujui.");
+        setApproveSkdModal(null);
+        fetchData(currentDate);
+      } else {
+        showErrorToast(resData.message || "Gagal menyetujui surat sakit.");
+      }
+    } catch (err) {
+      console.error(err);
+      showErrorToast("Terjadi kesalahan jaringan saat menyetujui surat sakit.");
+    } finally {
+      setIsSubmittingSkdApprove(false);
     }
   };
 
@@ -1119,6 +1250,12 @@ export default function ApprovalCutiPage() {
                                 ACC Atasan: {skd.nama_acc_atasan}
                               </span>
                             )}
+                            {skd.nama_delegasi && (
+                              <span className="badge badge-sm bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
+                                Delegasi: {skd.nama_delegasi}
+                                {skd.is_delegasi_lembur ? " • Lembur" : ""}
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-3">
@@ -1164,13 +1301,22 @@ export default function ApprovalCutiPage() {
                             </div>
                             <div className="col-span-2">
                               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                Tanggal Istirahat Medis
+                                Tanggal Istirahat &amp; Kembali Kerja
                               </p>
                               <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mt-0.5 font-mono tabular-nums">
                                 <CalendarIcon size={13} className="text-[#0173b6]" />
-                                {new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
-                                {new Date(skd.tanggal_selesai).toLocaleDateString("id-ID")}
+                                {skd.tanggal_mulai === skd.tanggal_selesai
+                                  ? new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")
+                                  : `${new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")} s/d ${new Date(skd.tanggal_selesai).toLocaleDateString("id-ID")}`}
                               </p>
+                              {skd.tanggal_kembali_kerja && (
+                                <p className="text-[11px] font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
+                                  Kembali kerja:{" "}
+                                  {new Date(`${skd.tanggal_kembali_kerja}T00:00:00`).toLocaleDateString(
+                                    "id-ID"
+                                  )}
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1628,6 +1774,176 @@ export default function ApprovalCutiPage() {
                 className="btn btn-sm btn-ghost text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl px-5"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PERSETUJUAN SURAT SAKIT + DELEGASI & LEMBUR */}
+      {approveSkdModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0173b6] border border-blue-100 flex items-center justify-center">
+                  <UserCheck size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">
+                    Setujui Surat Sakit &amp; Tentukan Delegasi
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {approveSkdModal.nama_lengkap} •{" "}
+                    <span className="font-mono tabular-nums">
+                      {approveSkdModal.jumlah_hari} Hari
+                    </span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApproveSkdModal(null)}
+                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Arahkan Delegasi Pengganti Kepada{" "}
+                  <span className="text-rose-500">*</span>
+                </label>
+                {isLoadingSkdModal ? (
+                  <div className="flex items-center gap-2 text-slate-500 py-2">
+                    <Loader2 size={14} className="animate-spin text-[#0173b6]" />
+                    <span>Memuat daftar rekan unit...</span>
+                  </div>
+                ) : (
+                  <SearchableSelect
+                    options={skdDelegasiOptions}
+                    value={selectedSkdDelegasi}
+                    onChange={(opt) => setSelectedSkdDelegasi(opt)}
+                    placeholder="Pilih karyawan pengganti..."
+                    isClearable={false}
+                  />
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-700">
+                  Jadikan Lembur atau Tidak?
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSkdIsLembur(false)}
+                    className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
+                      !skdIsLembur
+                        ? "bg-slate-800 text-white border-slate-800"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    Bukan Lembur
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSkdIsLembur(true)}
+                    className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
+                      skdIsLembur
+                        ? "bg-[#0173b6] text-white border-[#0173b6]"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-sky-50"
+                    }`}
+                  >
+                    Jadikan Lembur (Masuk Ajuan)
+                  </button>
+                </div>
+              </div>
+
+              {skdIsLembur && skdShiftCoverage && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  {skdShiftCoverage.datesWithShift.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="font-bold text-emerald-700">
+                        Jadwal shift asal terdeteksi (otomatis menjadi jam lembur):
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {skdShiftCoverage.datesWithShift.map((s) => (
+                          <span
+                            key={s.tanggal}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono tabular-nums text-[11px] font-semibold"
+                          >
+                            {s.tanggal}: {s.nama_shift} ({s.jam_masuk.slice(0, 5)}–
+                            {s.jam_keluar.slice(0, 5)})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {skdShiftCoverage.datesWithoutShift.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="font-bold text-amber-700">
+                        Tanggal tanpa jadwal shift ({skdShiftCoverage.datesWithoutShift.join(", ")}). Isi jam lembur manual:
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-600">
+                            Jam Mulai
+                          </label>
+                          <input
+                            type="time"
+                            value={skdJamMulai}
+                            onChange={(e) => setSkdJamMulai(e.target.value)}
+                            className="w-full px-3 py-2 min-h-[42px] bg-white border border-slate-200 rounded-xl font-mono tabular-nums font-bold text-slate-800"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-600">
+                            Jam Selesai
+                          </label>
+                          <input
+                            type="time"
+                            value={skdJamSelesai}
+                            onChange={(e) => setSkdJamSelesai(e.target.value)}
+                            className="w-full px-3 py-2 min-h-[42px] bg-white border border-slate-200 rounded-xl font-mono tabular-nums font-bold text-slate-800"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isSubmittingSkdApprove}
+                onClick={() => setApproveSkdModal(null)}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingSkdApprove || isLoadingSkdModal || !selectedSkdDelegasi}
+                onClick={handleConfirmApproveSkdWithDelegation}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-bold inline-flex items-center gap-2 transition-all active:scale-[0.98]"
+              >
+                {isSubmittingSkdApprove ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Menyimpan...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={15} />
+                    <span>Setujui &amp; Tetapkan Delegasi</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
