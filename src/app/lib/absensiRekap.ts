@@ -26,6 +26,8 @@ export interface KaryawanRekapItem {
   id: string;
   nama: string;
   jabatan: string;
+  departemenId?: string | null;
+  departemen?: string;
   rekap: {
     hadir: number;
     telat: number;
@@ -102,10 +104,11 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
 
   // 1. Ambil Karyawan Aktif
   let karQuery = `
-    SELECT k.id, k.nama_lengkap as nama, k.jadwal_kerja_id, jk.tipe as tipe_jadwal, lj.nama_level as jabatan, k.tanggal_keluar, k.is_active
+    SELECT k.id, k.nama_lengkap as nama, k.jadwal_kerja_id, jk.tipe as tipe_jadwal, lj.nama_level as jabatan, j.departemen_id, d.nama_departemen as departemen, k.tanggal_keluar, k.is_active
     FROM karyawan k
     LEFT JOIN jadwal_kerja jk ON k.jadwal_kerja_id = jk.id
     LEFT JOIN jabatan j ON k.jabatan_id = j.id
+    LEFT JOIN departemen d ON j.departemen_id = d.id
     LEFT JOIN level_jabatan lj ON j.level_jabatan_id = lj.id
     WHERE k.is_active = true AND k.tanggal_keluar IS NULL
   `;
@@ -430,6 +433,8 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
       id: kar.id,
       nama: kar.nama,
       jabatan: kar.jabatan || "Staff",
+      departemenId: kar.departemen_id || null,
+      departemen: kar.departemen || "Tanpa Unit",
       rekap: {
         hadir: totalHadir,
         telat: totalTelat,

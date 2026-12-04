@@ -485,6 +485,24 @@ export default function DashboardAbsensiPage() {
               </div>
             </Link>
 
+            {/* Link 1b: Rekap Harian */}
+            <Link
+              href="/admin/kehadiran/harian"
+              className="p-3.5 rounded-xl border border-slate-200/90 hover:border-teal-500 hover:bg-teal-50/40 transition-all flex items-start gap-3 group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center font-bold shrink-0 group-hover:scale-105 transition-transform">
+                <CalendarDays size={18} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700 transition-colors truncate">
+                  Rekap Absensi Harian
+                </p>
+                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                  Chart &amp; tabel harian per unit (Hadir, Cuti, Izin, Sakit, Alpha)
+                </p>
+              </div>
+            </Link>
+
             {/* Link 2: Persetujuan Cuti */}
             <Link
               href="/admin/kehadiran/cuti"
