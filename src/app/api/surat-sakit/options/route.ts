@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
         const placeholders = dateArray.map((_, i) => `$${i + 2}`).join(", ");
         const shiftRes = await pool.query(
           `SELECT
-            TO_CHAR(ks.tanggal, 'YYYY-MM-DD') AS tanggal,
+            LEFT(ks.tanggal::text, 10) AS tanggal,
             s.nama_shift,
             s.jam_masuk::text AS jam_masuk,
             s.jam_keluar::text AS jam_keluar,
@@ -199,7 +199,7 @@ export async function GET(request: NextRequest) {
            FROM karyawan_shift ks
            JOIN shift s ON ks.shift_id = s.id
            WHERE ks.karyawan_id = $1
-             AND ks.tanggal IN (${placeholders})
+             AND LEFT(ks.tanggal::text, 10) IN (${placeholders})
              AND s.jam_masuk IS NOT NULL
              AND s.jam_keluar IS NOT NULL`,
           [targetKaryawanId, ...dateArray]

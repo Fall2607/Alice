@@ -132,6 +132,7 @@ export default function ManajemenJadwalKaryawanPage() {
 
   const getShiftCategory = (nama_shift: string): string => {
     const name = nama_shift.toLowerCase();
+    if (name.includes("sakit")) return "Sakit";
     if (name.includes("cuti") || name.includes("izin")) return "Cuti";
     if (name.includes("libur") || name.includes("lepas")) return "Libur";
     if (name.includes("malam")) return "Malam";
@@ -139,7 +140,7 @@ export default function ManajemenJadwalKaryawanPage() {
     if (name.includes("middle")) return "Middle";
     return "Pagi";
   };
-  const categories = ["Pagi", "Middle", "Siang", "Malam", "Libur", "Cuti"];
+  const categories = ["Pagi", "Middle", "Siang", "Malam", "Libur", "Cuti", "Sakit"];
 
   const fetchData = async () => {
     try {
@@ -1056,13 +1057,13 @@ export default function ManajemenJadwalKaryawanPage() {
                                 );
                               });
 
-                              const isCutiCol = cat === "Cuti";
+                              const isReadOnlyCol = cat === "Cuti" || cat === "Sakit";
 
                               return (
                                 <td
                                   key={cat}
-                                  onClick={() => !isCutiCol && handleCellClickCat(dateStr, cat)}
-                                  className={`p-2 border-r border-slate-200/80 align-top group transition-colors ${!isCutiCol ? "cursor-pointer hover:bg-blue-50/60" : "bg-slate-50/40"
+                                  onClick={() => !isReadOnlyCol && handleCellClickCat(dateStr, cat)}
+                                  className={`p-2 border-r border-slate-200/80 align-top group transition-colors ${!isReadOnlyCol ? "cursor-pointer hover:bg-blue-50/60" : "bg-slate-50/40"
                                     }`}
                                 >
                                   <div className="flex flex-wrap gap-1.5 min-h-[46px] items-start content-start">
@@ -1074,6 +1075,7 @@ export default function ManajemenJadwalKaryawanPage() {
                                         let bgClass = "bg-white text-slate-800 border-slate-200/90 shadow-2xs";
                                         if (cat === "Libur") bgClass = "bg-amber-50 text-amber-800 border-amber-200/70";
                                         if (cat === "Cuti") bgClass = "bg-blue-50 text-[#0173b6] border-blue-200/70 font-bold";
+                                        if (cat === "Sakit") bgClass = "bg-teal-50 text-teal-800 border-teal-200/70 font-bold";
 
                                         return (
                                           <span
@@ -1086,7 +1088,7 @@ export default function ManajemenJadwalKaryawanPage() {
                                           </span>
                                         );
                                       })
-                                    ) : !isCutiCol ? (
+                                    ) : !isReadOnlyCol ? (
                                       <div className="w-full h-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0173b6] bg-blue-50 px-2.5 py-1 rounded-md border border-blue-200/60">
                                           <Plus size={12} /> Assign {cat}

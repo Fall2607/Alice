@@ -1,18 +1,31 @@
 import pool from "@/app/lib/db";
 
-function generateDateRange(tanggalMulai: string | Date, tanggalSelesai: string | Date): string[] {
-  const dates: string[] = [];
-  const start = new Date(tanggalMulai);
-  const end = new Date(tanggalSelesai);
-  if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return dates;
+function toJakartaYmd(value: string | Date): string | null {
+  if (typeof value === "string") {
+    const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    if (match) return match[1];
+  }
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
 
-  const cur = new Date(start);
+function generateDateRange(tanggalMulai: string | Date, tanggalSelesai: string | Date): string[] {
+  const startStr = toJakartaYmd(tanggalMulai);
+  const endStr = toJakartaYmd(tanggalSelesai);
+  if (!startStr || !endStr || endStr < startStr) return [];
+
+  const dates: string[] = [];
+  const cur = new Date(`${startStr}T00:00:00Z`);
+  const end = new Date(`${endStr}T00:00:00Z`);
   while (cur <= end) {
-    const yyyy = cur.getFullYear();
-    const mm = String(cur.getMonth() + 1).padStart(2, "0");
-    const dd = String(cur.getDate()).padStart(2, "0");
-    dates.push(`${yyyy}-${mm}-${dd}`);
-    cur.setDate(cur.getDate() + 1);
+    dates.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
   }
   return dates;
 }
@@ -59,11 +72,11 @@ export async function injectSakitToShift(options: {
 
       // a. Backup shift lama pada tanggal-tanggal tersebut (jika bukan shift Sakit)
       const oldShiftsRes = await client.query(
-        `SELECT TO_CHAR(ks.tanggal, 'YYYY-MM-DD') AS tanggal, ks.shift_id, ks.assigned_by
+        `SELECT LEFT(ks.tanggal::text, 10) AS tanggal, ks.shift_id, ks.assigned_by
          FROM karyawan_shift ks
          JOIN shift s ON ks.shift_id = s.id
          WHERE ks.karyawan_id = $1
-           AND ks.tanggal IN (${placeholders})
+           AND LEFT(ks.tanggal::text, 10) IN (${placeholders})
            AND LOWER(TRIM(s.nama_shift)) <> 'sakit'`,
         [karyawanId, ...dateArray]
       );
@@ -80,7 +93,7 @@ export async function injectSakitToShift(options: {
       // b. Hapus jadwal shift lama di tanggal sakit
       await client.query(
         `DELETE FROM karyawan_shift
-         WHERE karyawan_id = $1 AND tanggal IN (${placeholders})`,
+         WHERE karyawan_id = $1 AND LEFT(tanggal::text, 10) IN (${placeholders})`,
         [karyawanId, ...dateArray]
       );
 
@@ -127,7 +140,7 @@ export async function restoreShiftFromSakit(options: {
     // Hapus shift 'Sakit' pada rentang tanggal tersebut
     await client.query(
       `DELETE FROM karyawan_shift
-       WHERE karyawan_id = $1 AND tanggal IN (${placeholders})`,
+       WHERE karyawan_id = $1 AND LEFT(tanggal::text, 10) IN (${placeholders})`,
       [karyawanId, ...dateArray]
     );
 

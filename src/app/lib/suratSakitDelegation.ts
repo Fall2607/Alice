@@ -160,7 +160,7 @@ export async function resolveShiftSlotsForSickEmployee(options: {
   const placeholders = dateArray.map((_, i) => `$${i + 2}`).join(", ");
   const activeShiftRes = await client.query(
     `SELECT
-      TO_CHAR(ks.tanggal, 'YYYY-MM-DD') AS tanggal,
+      LEFT(ks.tanggal::text, 10) AS tanggal,
       s.nama_shift,
       s.jam_masuk::text AS jam_masuk,
       s.jam_keluar::text AS jam_keluar,
@@ -168,7 +168,7 @@ export async function resolveShiftSlotsForSickEmployee(options: {
      FROM karyawan_shift ks
      JOIN shift s ON ks.shift_id = s.id
      WHERE ks.karyawan_id = $1
-       AND ks.tanggal IN (${placeholders})
+       AND LEFT(ks.tanggal::text, 10) IN (${placeholders})
        AND LOWER(TRIM(s.nama_shift)) <> 'sakit'
        AND s.jam_masuk IS NOT NULL
        AND s.jam_keluar IS NOT NULL`,
