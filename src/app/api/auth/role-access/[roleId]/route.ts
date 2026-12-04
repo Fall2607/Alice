@@ -23,6 +23,9 @@ export async function GET(
         m.id as menu_id,
         m.nama_menu,
         m.path,
+        m.parent_id,
+        m.icon,
+        m.urutan,
         COALESCE(rma.can_view, false) as can_view,
         COALESCE(rma.can_create, false) as can_create,
         COALESCE(rma.can_edit, false) as can_edit,
@@ -30,7 +33,7 @@ export async function GET(
       FROM menus m
       LEFT JOIN role_menu_access rma ON m.id = rma.menu_id AND rma.role_id = $1
       WHERE m.is_active = true
-      ORDER BY m.urutan ASC
+      ORDER BY m.urutan ASC, m.nama_menu ASC
     `;
 
     const result = await pool.query(query, [roleId]);

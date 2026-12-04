@@ -8,7 +8,7 @@ export interface AbsensiRekapOptions {
 }
 
 export interface KaryawanRekapHarianItem {
-  status: "hadir" | "telat" | "alpha" | "libur" | "cuti" | "izin" | "belum";
+  status: "hadir" | "telat" | "alpha" | "libur" | "cuti" | "izin" | "sakit" | "belum";
   jam_masuk?: string | null;
   jam_keluar?: string | null;
   is_late?: boolean;
@@ -33,11 +33,13 @@ export interface KaryawanRekapItem {
     libur: number;
     cuti: number;
     izin: number;
+    sakit: number;
   };
   rates: {
     kehadiranFisik: number;
     cutiRate: number;
     izinRate: number;
+    sakitRate: number;
   };
   harian: Record<string, KaryawanRekapHarianItem>;
 }
@@ -50,11 +52,13 @@ export interface AbsensiRekapSummary {
   totalLibur: number;
   totalCuti: number;
   totalIzin: number;
+  totalSakit: number;
   totalDinasAktif: number;
   totalJadwalTerencana: number;
   kehadiranRate: number;
   cutiRate: number;
   izinRate: number;
+  sakitRate: number;
 }
 
 export interface AbsensiRekapResult {
@@ -143,11 +147,13 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
         totalLibur: 0,
         totalCuti: 0,
         totalIzin: 0,
+        totalSakit: 0,
         totalDinasAktif: 0,
         totalJadwalTerencana: 0,
         kehadiranRate: 100,
         cutiRate: 0,
         izinRate: 0,
+        sakitRate: 0,
       },
     };
   }
@@ -265,14 +271,20 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
     return name.includes("cuti");
   };
 
-  const isIzinOrSakitShift = (shift?: { nama_shift?: string | null } | null): boolean => {
+  const isSakitShift = (shift?: { nama_shift?: string | null } | null): boolean => {
     if (!shift?.nama_shift) return false;
     const name = shift.nama_shift.toLowerCase();
-    return name.includes("izin") || name.includes("sakit");
+    return name.includes("sakit");
+  };
+
+  const isIzinShift = (shift?: { nama_shift?: string | null } | null): boolean => {
+    if (!shift?.nama_shift) return false;
+    const name = shift.nama_shift.toLowerCase();
+    return name.includes("izin") && !name.includes("sakit");
   };
 
   const isCutiOrIzinShift = (shift?: { nama_shift?: string | null } | null): boolean => {
-    return isCutiShift(shift) || isIzinOrSakitShift(shift);
+    return isCutiShift(shift) || isIzinShift(shift) || isSakitShift(shift);
   };
 
   const isLiburOrOffShift = (shift?: { nama_shift?: string | null; jam_masuk?: string | null } | null): boolean => {
@@ -294,6 +306,7 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
   let groupLibur = 0;
   let groupCuti = 0;
   let groupIzin = 0;
+  let groupSakit = 0;
 
   // 6. Susun data tiap karyawan
   const data: KaryawanRekapItem[] = karyawanList.map((kar) => {
@@ -304,6 +317,7 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
     let totalLibur = 0;
     let totalCuti = 0;
     let totalIzin = 0;
+    let totalSakit = 0;
 
     const hasDefaultSchedule = Boolean(
       kar.jadwal_kerja_id &&
@@ -339,7 +353,8 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
       }
 
       const isCuti = isCutiShift(adaShift);
-      const isIzin = isIzinOrSakitShift(adaShift);
+      const isSakit = isSakitShift(adaShift);
+      const isIzin = isIzinShift(adaShift);
       const isLiburPlotted = isLiburOrOffShift(adaShift);
       // Libur akhir pekan otomatis hanya berlaku bagi pegawai dengan jadwal tetap (Non-Shift) yang memiliki detail jadwal default.
       // Pegawai yang tidak terplotting shiftnya sama sekali (!adaShift) tidak dianggap libur.
@@ -348,6 +363,9 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
       if (isCuti) {
         totalCuti++;
         harian[dateStr] = { status: "cuti", shift: adaShift };
+      } else if (isSakit) {
+        totalSakit++;
+        harian[dateStr] = { status: "sakit", shift: adaShift };
       } else if (isIzin) {
         totalIzin++;
         harian[dateStr] = { status: "izin", shift: adaShift };
@@ -381,24 +399,23 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
     }
 
     // Hitung persentase individual
-    // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti + Izin) * 100) / (Total Hari Evaluasi - Libur/Day Off)
-    // Di mana:
-    // - Tepat Waktu + Terlambat = totalHadir
-    // - Total Hari Evaluasi (s/d hari ini) - Libur = totalHadir + totalCuti + totalIzin + totalAlpha
-    const hadirPlusCutiIzin = totalHadir + totalCuti + totalIzin;
-    const totalHariWajibNonLibur = hadirPlusCutiIzin + totalAlpha;
+    // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur/Day Off)
+    const hadirPlusCutiIzinSakit = totalHadir + totalCuti + totalIzin + totalSakit;
+    const totalHariWajibNonLibur = hadirPlusCutiIzinSakit + totalAlpha;
     const kehadiranFisik =
       totalHariWajibNonLibur > 0
-        ? Math.min(Number(((hadirPlusCutiIzin * 100) / totalHariWajibNonLibur).toFixed(1)), 100)
+        ? Math.min(Number(((hadirPlusCutiIzinSakit * 100) / totalHariWajibNonLibur).toFixed(1)), 100)
         : totalLibur > 0
         ? 100
         : 0;
 
-    // 2. Persentase Cuti & Izin terhadap total hari kerja wajib (Total Hari Evaluasi - Libur)
+    // Persentase Cuti, Izin & Sakit terhadap total hari kerja wajib (Total Hari Evaluasi - Libur)
     const cutiRate =
       totalHariWajibNonLibur > 0 ? Number(((totalCuti * 100) / totalHariWajibNonLibur).toFixed(1)) : 0;
     const izinRate =
       totalHariWajibNonLibur > 0 ? Number(((totalIzin * 100) / totalHariWajibNonLibur).toFixed(1)) : 0;
+    const sakitRate =
+      totalHariWajibNonLibur > 0 ? Number(((totalSakit * 100) / totalHariWajibNonLibur).toFixed(1)) : 0;
 
     // Akumulasi summary
     groupHadir += totalHadir;
@@ -407,6 +424,7 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
     groupLibur += totalLibur;
     groupCuti += totalCuti;
     groupIzin += totalIzin;
+    groupSakit += totalSakit;
 
     return {
       id: kar.id,
@@ -419,22 +437,24 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
         libur: totalLibur,
         cuti: totalCuti,
         izin: totalIzin,
+        sakit: totalSakit,
       },
       rates: {
         kehadiranFisik,
         cutiRate,
         izinRate,
+        sakitRate,
       },
       harian,
     };
   });
 
-  const groupHadirPlusCutiIzin = groupHadir + groupCuti + groupIzin;
-  const totalJadwalTerencana = groupHadirPlusCutiIzin + groupAlpha; // (Total Hari Evaluasi Semua Karyawan - Total Libur)
+  const groupHadirPlusCutiIzinSakit = groupHadir + groupCuti + groupIzin + groupSakit;
+  const totalJadwalTerencana = groupHadirPlusCutiIzinSakit + groupAlpha; // (Total Hari Evaluasi Semua Karyawan - Total Libur)
   const totalDinasAktif = totalJadwalTerencana;
   const kehadiranRate =
     totalJadwalTerencana > 0
-      ? Math.min(Number(((groupHadirPlusCutiIzin * 100) / totalJadwalTerencana).toFixed(1)), 100)
+      ? Math.min(Number(((groupHadirPlusCutiIzinSakit * 100) / totalJadwalTerencana).toFixed(1)), 100)
       : groupLibur > 0
       ? 100
       : 0;
@@ -442,6 +462,8 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
     totalJadwalTerencana > 0 ? Number(((groupCuti * 100) / totalJadwalTerencana).toFixed(1)) : 0;
   const izinRate =
     totalJadwalTerencana > 0 ? Number(((groupIzin * 100) / totalJadwalTerencana).toFixed(1)) : 0;
+  const sakitRate =
+    totalJadwalTerencana > 0 ? Number(((groupSakit * 100) / totalJadwalTerencana).toFixed(1)) : 0;
 
   return {
     data,
@@ -454,11 +476,13 @@ export async function calculateAbsensiRekap(options: AbsensiRekapOptions): Promi
       totalLibur: groupLibur,
       totalCuti: groupCuti,
       totalIzin: groupIzin,
+      totalSakit: groupSakit,
       totalDinasAktif,
       totalJadwalTerencana,
       kehadiranRate,
       cutiRate,
       izinRate,
+      sakitRate,
     },
   };
 }

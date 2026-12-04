@@ -38,8 +38,10 @@ Untuk setiap pegawai aktif (`is_active = true AND tanggal_keluar IS NULL`) dan s
 
 1. **Cuti (`cuti`)**:
    - Pegawai memiliki plot jadwal/shift yang mengandung kata `"cuti"` (misal: *Cuti Tahunan*, *Cuti Melahirkan*).
-2. **Izin / Sakit (`izin`)**:
-   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"izin"` atau `"sakit"`.
+2. **Sakit (`sakit`)**:
+   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"sakit"` (otomatis terplot saat pengajuan Surat Sakit). Diakui sebagai kehadiran positif (*excused*).
+3. **Izin (`izin`)**:
+   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"izin"` (selain `"sakit"`).
 3. **Hadir Tepat Waktu (`hadir`)**:
    - Terdapat catatan check-in pada tabel `absensi` di tanggal tersebut dengan `is_late = false`.
 4. **Hadir Terlambat (`telat`)**:
@@ -60,19 +62,19 @@ Untuk setiap pegawai aktif (`is_active = true AND tanggal_keluar IS NULL`) dan s
 ### 4.1. Rumus Harian (1 Hari / Real-Time Hari Ini)
 Digunakan untuk menghitung rasio kehadiran harian pada kartu *Hadir Hari Ini* di `/admin/kehadiran/dashboard`:
 
-$$\text{Persentase Kehadiran Hari Ini (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin}) \times 100}{\text{Total Karyawan} - \text{Pegawai Libur / Day Off Hari Ini}}$$
+$$\text{Persentase Kehadiran Hari Ini (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Karyawan} - \text{Pegawai Libur / Day Off Hari Ini}}$$
 
 ### 4.2. Rumus Periode Cut-Off / Multi-Hari (Per Individu & Rata-Rata RS/Unit)
 Digunakan pada **Rekapitulasi Kehadiran (`/admin/kehadiran/rekap`)**, **Dashboard Utama Awal Login (`/admin`)**, dan **Gauge Kedisiplinan Bulanan (`/admin/kehadiran/dashboard`)** untuk seluruh hari yang telah dievaluasi (`tanggal <= hari ini`):
 
-$$\text{Persentase Kehadiran (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin}) \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
+$$\text{Persentase Kehadiran (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
 
-Karena pada seluruh hari yang telah dievaluasi (`non-belum`), setiap hari pasti terklasifikasi ke dalam `{Tepat Waktu, Terlambat, Cuti, Izin, Alpha, Libur}`, maka:
+Karena pada seluruh hari yang telah dievaluasi (`non-belum`), setiap hari pasti terklasifikasi ke dalam `{Tepat Waktu, Terlambat, Cuti, Izin, Sakit, Alpha, Libur}`, maka:
 
 - **Pembilang (Kehadiran Positif)**:
-  $$\text{Pembilang} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin}$$
+  $$\text{Pembilang} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}$$
 - **Penyebut (Total Hari Kerja Wajib Non-Libur)**:
-  $$\text{Penyebut} = \text{Total Hari Evaluasi} - \text{Libur / Day Off} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Alpha}$$
+  $$\text{Penyebut} = \text{Total Hari Evaluasi} - \text{Libur / Day Off} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit} + \text{Alpha}$$
 
 ### 4.3. Rumus Persentase Cuti & Persentase Izin
 

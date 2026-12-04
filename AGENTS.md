@@ -146,3 +146,9 @@ Dokumen aturan ini mengadaptasikan best practices dari:
   - Ganti elemen dummy (seperti QR scanner/QR absensi jika tidak digunakan) dengan modul fungsional riil (seperti Kartu Tanda Pengenal Digital Pegawai Rumah Sakit, status biometrik wajah, atau ringkasan kehadiran cut-off 26-25).
 - **Angka Selalu Tabular**: Wajib `tabular-nums font-mono` untuk semua angka NIP, NIK, tanggal, jam absensi WIB, dan rekening.
 
+---
+
+## 9. Aturan Wajib RBAC & Menu Permission (`menus` & `role_menu_access`)
+- **Setiap Halaman Admin Baru Wajib Didaftarkan ke Permission**: Jika membuat halaman baru di `src/app/(admin)/admin/...` (bukan sub-route dari menu yang sudah ada), **WAJIB** mendaftarkan `path` menu tersebut ke tabel `public.menus` dan memberikan izin akses (`public.role_menu_access`) minimal untuk role `Admin` (serta role terkait seperti `HRD`, `Koordinator`, `Supervisor`) agar muncul di Sidebar, `AuthGuard`, dan `/admin/role/permissions`. Lihat panduan lengkap di `docs/RBAC_MENU_PERMISSION_GUIDE.md`.
+
+

@@ -23,7 +23,8 @@ import {
   ArrowDownWideNarrow,
   Palmtree,
   Coffee,
-}/*  */ from "lucide-react";
+  Stethoscope,
+} from "lucide-react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { useGSAP } from "@gsap/react";
@@ -40,8 +41,8 @@ interface KaryawanRekap {
   id: string;
   nama: string;
   jabatan: string;
-  rekap: { hadir: number; telat: number; alpha: number; libur?: number; cuti?: number; izin: number };
-  rates?: { kehadiranFisik: number; cutiRate: number; izinRate: number };
+  rekap: { hadir: number; telat: number; alpha: number; libur?: number; cuti?: number; izin: number; sakit?: number };
+  rates?: { kehadiranFisik: number; cutiRate: number; izinRate: number; sakitRate?: number };
   harian: Record<
     string,
     {
@@ -66,17 +67,20 @@ const SORT_OPTIONS: FormOption[] = [
 
 /**
  * Rumus Baku Tingkat Kehadiran:
- * ((Hadir Tepat Waktu + Terlambat + Cuti + Izin) * 100) / (Total Hari Evaluasi s/d Hari Ini - Libur/Day Off)
+ * ((Hadir Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi s/d Hari Ini - Libur/Day Off)
  */
 const getPersonalAttendanceRate = (kar: KaryawanRekap): number => {
   if (kar.rates?.kehadiranFisik !== undefined) {
     return kar.rates.kehadiranFisik;
   }
-  const hadirPlusCutiIzin =
-    (kar.rekap.hadir || 0) + (kar.rekap.cuti || 0) + (kar.rekap.izin || 0);
-  const totalHariWajibNonLibur = hadirPlusCutiIzin + (kar.rekap.alpha || 0);
+  const hadirPlusCutiIzinSakit =
+    (kar.rekap.hadir || 0) +
+    (kar.rekap.cuti || 0) +
+    (kar.rekap.izin || 0) +
+    (kar.rekap.sakit || 0);
+  const totalHariWajibNonLibur = hadirPlusCutiIzinSakit + (kar.rekap.alpha || 0);
   if (totalHariWajibNonLibur > 0) {
-    return Math.min(Number(((hadirPlusCutiIzin * 100) / totalHariWajibNonLibur).toFixed(1)), 100);
+    return Math.min(Number(((hadirPlusCutiIzinSakit * 100) / totalHariWajibNonLibur).toFixed(1)), 100);
   }
   return (kar.rekap.libur || 0) > 0 ? 100 : 0;
 };
@@ -86,7 +90,11 @@ const getPersonalCutiRate = (kar: KaryawanRekap): number => {
     return kar.rates.cutiRate;
   }
   const totalHariWajibNonLibur =
-    (kar.rekap.hadir || 0) + (kar.rekap.alpha || 0) + (kar.rekap.cuti || 0) + (kar.rekap.izin || 0);
+    (kar.rekap.hadir || 0) +
+    (kar.rekap.alpha || 0) +
+    (kar.rekap.cuti || 0) +
+    (kar.rekap.izin || 0) +
+    (kar.rekap.sakit || 0);
   if (totalHariWajibNonLibur > 0) {
     return Number((((kar.rekap.cuti || 0) * 100) / totalHariWajibNonLibur).toFixed(1));
   }
@@ -98,9 +106,29 @@ const getPersonalIzinRate = (kar: KaryawanRekap): number => {
     return kar.rates.izinRate;
   }
   const totalHariWajibNonLibur =
-    (kar.rekap.hadir || 0) + (kar.rekap.alpha || 0) + (kar.rekap.cuti || 0) + (kar.rekap.izin || 0);
+    (kar.rekap.hadir || 0) +
+    (kar.rekap.alpha || 0) +
+    (kar.rekap.cuti || 0) +
+    (kar.rekap.izin || 0) +
+    (kar.rekap.sakit || 0);
   if (totalHariWajibNonLibur > 0) {
     return Number((((kar.rekap.izin || 0) * 100) / totalHariWajibNonLibur).toFixed(1));
+  }
+  return 0;
+};
+
+const getPersonalSakitRate = (kar: KaryawanRekap): number => {
+  if (kar.rates?.sakitRate !== undefined) {
+    return kar.rates.sakitRate;
+  }
+  const totalHariWajibNonLibur =
+    (kar.rekap.hadir || 0) +
+    (kar.rekap.alpha || 0) +
+    (kar.rekap.cuti || 0) +
+    (kar.rekap.izin || 0) +
+    (kar.rekap.sakit || 0);
+  if (totalHariWajibNonLibur > 0) {
+    return Number((((kar.rekap.sakit || 0) * 100) / totalHariWajibNonLibur).toFixed(1));
   }
   return 0;
 };
@@ -239,7 +267,7 @@ export default function RekapAbsensiPage() {
     [totalHadirAll, tepatWaktuPct]
   );
 
-  // Metrik Cuti, Libur & Izin
+  // Metrik Cuti, Libur, Izin & Sakit
   const totalUserCuti = useMemo(() => data.filter((curr) => (curr.rekap.cuti || 0) > 0).length, [data]);
   const totalHariCutiAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.cuti || 0), 0), [data]);
 
@@ -249,10 +277,13 @@ export default function RekapAbsensiPage() {
   const totalUserIzin = useMemo(() => data.filter((curr) => (curr.rekap.izin || 0) > 0).length, [data]);
   const totalHariIzinAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.izin || 0), 0), [data]);
 
-  // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti + Izin) * 100) / (Total Hari Evaluasi - Libur/Day Off)
+  const totalUserSakit = useMemo(() => data.filter((curr) => (curr.rekap.sakit || 0) > 0).length, [data]);
+  const totalHariSakitAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.sakit || 0), 0), [data]);
+
+  // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur/Day Off)
   const totalHadirPlusCutiIzinAll = useMemo(
-    () => totalHadirAll + totalHariCutiAll + totalHariIzinAll,
-    [totalHadirAll, totalHariCutiAll, totalHariIzinAll]
+    () => totalHadirAll + totalHariCutiAll + totalHariIzinAll + totalHariSakitAll,
+    [totalHadirAll, totalHariCutiAll, totalHariIzinAll, totalHariSakitAll]
   );
   const totalPlottingAll = useMemo(
     () => totalHadirPlusCutiIzinAll + totalAlpha,
@@ -279,6 +310,13 @@ export default function RekapAbsensiPage() {
     }
     return "0.0";
   }, [totalHariIzinAll, totalPlottingAll]);
+
+  const avgSakitRate = useMemo(() => {
+    if (totalPlottingAll > 0) {
+      return ((totalHariSakitAll * 100) / totalPlottingAll).toFixed(1);
+    }
+    return "0.0";
+  }, [totalHariSakitAll, totalPlottingAll]);
 
   // Filter & urutkan data berdasarkan query pencarian dan tingkat kehadiran
   const filteredData = useMemo(() => {
@@ -636,150 +674,173 @@ export default function RekapAbsensiPage() {
         </div>
       </div>
 
-      {/* LAYER 2: KPI / SUMMARY RIBBON (6 METRICS: Karyawan, Rate Kehadiran, Tepat Waktu vs Telat, Alpha, Cuti, Libur) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {/* CARD 1: TOTAL KARYAWAN */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Karyawan</p>
-            <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
-              {totalKaryawan} <span className="text-xs font-semibold text-slate-400 font-sans">Pegawai</span>
-            </p>
-            <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-              {totalHadirAll} Hari Hadir Fisik
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
-            <Users size={22} />
-          </div>
-        </div>
-
-        {/* CARD 2: PERSENTASE KEHADIRAN ((Tepat + Telat + Cuti + Izin) * 100 / (Hari Kerja - Libur)) */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rata-Rata Kehadiran</p>
-              <span className="badge badge-xs badge-success text-[9px] font-bold text-white">Rate</span>
-            </div>
-            <p className="text-2xl font-black text-emerald-600 font-mono tabular-nums mt-0.5">
-              {Math.min(Number(avgKehadiran), 100)}%
-            </p>
-            <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-              {totalHadirPlusCutiIzinAll} / {totalPlottingAll} Hari Wajib
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-            <CalendarDays size={22} />
-          </div>
-        </div>
-
-        {/* CARD 3: PERBANDINGAN USER TEPAT WAKTU VS TERLAMBAT */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Tepat Waktu vs Telat
-            </p>
-            <Clock size={14} className="text-slate-400 shrink-0" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 my-1.5 items-center">
-            <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-xl px-2.5 py-1.5">
-              <div className="flex items-baseline justify-between gap-1">
-                <span className="text-base font-black text-emerald-600 font-mono tabular-nums leading-none">
-                  {totalUserTepatWaktu}
-                </span>
-                <span className="text-[9px] font-bold uppercase text-emerald-700">User</span>
-              </div>
-              <p className="text-[10px] font-mono tabular-nums text-emerald-700/80 font-semibold mt-0.5 truncate">
-                {totalTepatWaktuAll}x Tepat
+      {/* LAYER 2: KPI / SUMMARY RIBBON (2 Baris Rapi: 4 Card Utama + 3 Card Cuti, Sakit, Libur) */}
+      <div className="space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* CARD 1: TOTAL KARYAWAN */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Karyawan</p>
+              <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
+                {totalKaryawan} <span className="text-xs font-semibold text-slate-400 font-sans">Pegawai</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHadirAll} Hari Hadir Fisik
               </p>
             </div>
+            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
+              <Users size={22} />
+            </div>
+          </div>
 
-            <div className="bg-amber-50/70 border border-amber-200/60 rounded-xl px-2.5 py-1.5">
-              <div className="flex items-baseline justify-between gap-1">
-                <span className="text-base font-black text-amber-600 font-mono tabular-nums leading-none">
-                  {totalUserTelat}
-                </span>
-                <span className="text-[9px] font-bold uppercase text-amber-700">User</span>
+          {/* CARD 2: PERSENTASE KEHADIRAN ((Tepat + Telat + Cuti + Izin + Sakit) * 100 / (Hari Kerja - Libur)) */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rata-Rata Kehadiran</p>
+                <span className="badge badge-xs badge-success text-[9px] font-bold text-white">Rate</span>
               </div>
-              <p className="text-[10px] font-mono tabular-nums text-amber-700/80 font-semibold mt-0.5 truncate">
-                {totalTelat}x Telat
+              <p className="text-2xl font-black text-emerald-600 font-mono tabular-nums mt-0.5">
+                {Math.min(Number(avgKehadiran), 100)}%
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHadirPlusCutiIzinAll} / {totalPlottingAll} Hari Wajib
               </p>
             </div>
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+              <CalendarDays size={22} />
+            </div>
           </div>
 
-          {/* Mini Bar Pembanding Tepat Waktu vs Terlambat */}
-          <div className="space-y-1">
-            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
-              <div
-                style={{ width: `${tepatWaktuPct}%` }}
-                className="bg-emerald-500 h-full transition-all duration-500"
-                title={`Tepat Waktu: ${tepatWaktuPct}%`}
-              />
-              <div
-                style={{ width: `${telatPct}%` }}
-                className="bg-amber-400 h-full transition-all duration-500"
-                title={`Terlambat: ${telatPct}%`}
-              />
+          {/* CARD 3: PERBANDINGAN USER TEPAT WAKTU VS TERLAMBAT */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Tepat Waktu vs Telat
+              </p>
+              <Clock size={14} className="text-slate-400 shrink-0" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 my-1.5 items-center">
+              <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-base font-black text-emerald-600 font-mono tabular-nums leading-none">
+                    {totalUserTepatWaktu}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase text-emerald-700">User</span>
+                </div>
+                <p className="text-[10px] font-mono tabular-nums text-emerald-700/80 font-semibold mt-0.5 truncate">
+                  {totalTepatWaktuAll}x Tepat
+                </p>
+              </div>
+
+              <div className="bg-amber-50/70 border border-amber-200/60 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-base font-black text-amber-600 font-mono tabular-nums leading-none">
+                    {totalUserTelat}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase text-amber-700">User</span>
+                </div>
+                <p className="text-[10px] font-mono tabular-nums text-amber-700/80 font-semibold mt-0.5 truncate">
+                  {totalTelat}x Telat
+                </p>
+              </div>
+            </div>
+
+            {/* Mini Bar Pembanding Tepat Waktu vs Terlambat */}
+            <div className="space-y-1">
+              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
+                <div
+                  style={{ width: `${tepatWaktuPct}%` }}
+                  className="bg-emerald-500 h-full transition-all duration-500"
+                  title={`Tepat Waktu: ${tepatWaktuPct}%`}
+                />
+                <div
+                  style={{ width: `${telatPct}%` }}
+                  className="bg-amber-400 h-full transition-all duration-500"
+                  title={`Terlambat: ${telatPct}%`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* CARD 4: TOTAL ALPHA & IZIN */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Alpha</p>
+                {totalHariIzinAll > 0 && (
+                  <span className="badge badge-xs bg-sky-100 text-sky-700 font-bold font-mono text-[9px]">
+                    Izin: {avgIzinRate}%
+                  </span>
+                )}
+              </div>
+              <p className="text-2xl font-black text-rose-600 font-mono tabular-nums mt-0.5">
+                {totalAlpha} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserAlpha} User • Izin: {totalHariIzinAll} Hr ({totalUserIzin} User)
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
+              <AlertTriangle size={22} />
             </div>
           </div>
         </div>
 
-        {/* CARD 4: TOTAL ALPHA & IZIN */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Alpha</p>
-              {totalHariIzinAll > 0 && (
-                <span className="badge badge-xs bg-sky-100 text-sky-700 font-bold font-mono text-[9px]">
-                  Izin: {avgIzinRate}%
-                </span>
-              )}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          {/* CARD 5: PEGAWAI CUTI */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Cuti</p>
+                <span className="badge badge-xs bg-indigo-100 text-indigo-700 font-bold font-mono text-[9px]">{avgCutiRate}%</span>
+              </div>
+              <p className="text-2xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
+                {totalUserCuti} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHariCutiAll} Hari Terpakai
+              </p>
             </div>
-            <p className="text-2xl font-black text-rose-600 font-mono tabular-nums mt-0.5">
-              {totalAlpha} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
-            </p>
-            <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-              {totalUserAlpha} User • Izin: {totalHariIzinAll} Hr
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
-            <AlertTriangle size={22} />
-          </div>
-        </div>
-
-        {/* CARD 5: KARYAWAN CUTI */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Cuti</p>
-              <span className="badge badge-xs bg-indigo-100 text-indigo-700 font-bold font-mono text-[9px]">{avgCutiRate}%</span>
+            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
+              <Palmtree size={22} />
             </div>
-            <p className="text-2xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
-              {totalUserCuti} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
-            </p>
-            <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-              {totalHariCutiAll} Hari Terpakai
-            </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
-            <Palmtree size={22} />
-          </div>
-        </div>
 
-        {/* CARD 6: KARYAWAN LIBUR */}
-        <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Libur</p>
-            <p className="text-2xl font-black text-cyan-600 font-mono tabular-nums mt-0.5">
-              {totalUserLibur} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
-            </p>
-            <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-              {totalHariLiburAll} Hari Plot Libur
-            </p>
+          {/* CARD 6: PEGAWAI SAKIT */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Sakit</p>
+                <span className="badge badge-xs bg-teal-100 text-teal-700 font-bold font-mono text-[9px]">{avgSakitRate}%</span>
+              </div>
+              <p className="text-2xl font-black text-teal-600 font-mono tabular-nums mt-0.5">
+                {totalHariSakitAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserSakit} Pegawai Terplot Sakit
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold shrink-0">
+              <Stethoscope size={22} />
+            </div>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold shrink-0">
-            <Coffee size={22} />
+
+          {/* CARD 7: PEGAWAI LIBUR */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Libur</p>
+              <p className="text-2xl font-black text-cyan-600 font-mono tabular-nums mt-0.5">
+                {totalUserLibur} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHariLiburAll} Hari Plot Libur
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold shrink-0">
+              <Coffee size={22} />
+            </div>
           </div>
         </div>
       </div>
@@ -955,6 +1016,7 @@ export default function RekapAbsensiPage() {
                   <th className="py-3.5 px-4 text-center">Alpha</th>
                   <th className="py-3.5 px-4 text-center">Libur</th>
                   <th className="py-3.5 px-4 text-center">Izin</th>
+                  <th className="py-3.5 px-4 text-center">Sakit</th>
                   <th className="py-3.5 px-4 text-center">Cuti</th>
                   <th className="py-3.5 px-6 text-center w-64">
                     <button
@@ -981,6 +1043,7 @@ export default function RekapAbsensiPage() {
                   const rateNum = getPersonalAttendanceRate(kar);
                   const cutiRateNum = getPersonalCutiRate(kar);
                   const izinRateNum = getPersonalIzinRate(kar);
+                  const sakitRateNum = getPersonalSakitRate(kar);
 
                   return (
                     <tr
@@ -1052,6 +1115,17 @@ export default function RekapAbsensiPage() {
 
                       <td className="py-3.5 px-4 text-center">
                         <span
+                          className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg font-bold font-mono tabular-nums border ${(kar.rekap.sakit || 0) > 0
+                              ? "bg-teal-50 text-teal-700 border-teal-200/60"
+                              : "bg-slate-50 text-slate-400 border-slate-200/50"
+                            }`}
+                        >
+                          {kar.rekap.sakit ?? 0}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-center">
+                        <span
                           className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg font-bold font-mono tabular-nums border ${(kar.rekap.cuti || 0) > 0
                               ? "bg-indigo-50 text-indigo-700 border-indigo-200/60"
                               : "bg-slate-50 text-slate-400 border-slate-200/50"
@@ -1085,14 +1159,17 @@ export default function RekapAbsensiPage() {
                               {Math.min(rateNum, 100)}%
                             </span>
                           </div>
-                          {(cutiRateNum > 0 || izinRateNum > 0) && (
-                            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400 px-0.5">
-                              {cutiRateNum > 0 ? (
+                          {(cutiRateNum > 0 || izinRateNum > 0 || sakitRateNum > 0) && (
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-400 px-0.5">
+                              {cutiRateNum > 0 && (
                                 <span className="text-indigo-600 font-semibold">Cuti: {cutiRateNum}%</span>
-                              ) : <span />}
-                              {izinRateNum > 0 ? (
+                              )}
+                              {izinRateNum > 0 && (
                                 <span className="text-sky-600 font-semibold">Izin: {izinRateNum}%</span>
-                              ) : <span />}
+                              )}
+                              {sakitRateNum > 0 && (
+                                <span className="text-teal-600 font-semibold">Sakit: {sakitRateNum}%</span>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1135,6 +1212,10 @@ export default function RekapAbsensiPage() {
               <div className="flex items-center gap-1.5">
                 <div className="w-3.5 h-3.5 rounded bg-sky-500 shadow-2xs"></div>
                 <span className="font-semibold text-slate-600">Izin</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="w-3.5 h-3.5 rounded bg-teal-500 shadow-2xs"></div>
+                <span className="font-semibold text-slate-600">Sakit</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3.5 h-3.5 rounded bg-indigo-500 shadow-2xs"></div>
@@ -1203,7 +1284,10 @@ export default function RekapAbsensiPage() {
                           tooltip = `${dateStr}: Alpha / Tanpa Keterangan`;
                         } else if (statusObj.status === "izin") {
                           bgColor = "bg-sky-500 hover:bg-sky-600";
-                          tooltip = `${dateStr}: Izin / Sakit`;
+                          tooltip = `${dateStr}: Izin`;
+                        } else if (statusObj.status === "sakit") {
+                          bgColor = "bg-teal-500 hover:bg-teal-600";
+                          tooltip = `${dateStr}: Sakit`;
                         } else if (statusObj.status === "cuti") {
                           bgColor = "bg-indigo-500 hover:bg-indigo-600";
                           tooltip = `${dateStr}: Cuti Kerja Terjadwal`;
@@ -1295,6 +1379,12 @@ export default function RekapAbsensiPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Izin</p>
                 <p className="text-lg font-black text-sky-600 font-mono tabular-nums mt-0.5">
                   {selectedUserDetail.rekap.izin} Hari
+                </p>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-slate-200/80 text-center">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sakit</p>
+                <p className="text-lg font-black text-teal-600 font-mono tabular-nums mt-0.5">
+                  {selectedUserDetail.rekap.sakit ?? 0} Hari
                 </p>
               </div>
             </div>
@@ -1407,7 +1497,9 @@ export default function RekapAbsensiPage() {
                                       ? "badge-error text-white"
                                       : dayData?.status === "izin"
                                         ? "badge-info text-white"
-                                        : "badge-ghost text-slate-500"
+                                        : dayData?.status === "sakit"
+                                          ? "bg-teal-600 border-teal-600 text-white"
+                                          : "badge-ghost text-slate-500"
                                 }`}
                             >
                               {dayData?.status || "Libur"}

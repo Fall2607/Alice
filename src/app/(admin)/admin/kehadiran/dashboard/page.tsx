@@ -43,12 +43,14 @@ export default function DashboardAbsensiPage() {
     terlambatHariIni: 0,
     cutiHariIni: 0,
     izinHariIni: 0,
+    sakitHariIni: 0,
     liburHariIni: 0,
     alphaHariIni: 0,
     kehadiranHariIniRate: 0,
     kehadiranBulanIni: 0,
     cutiRateBulanIni: 0,
     izinRateBulanIni: 0,
+    sakitRateBulanIni: 0,
     totalDinasAktif: 0,
     totalHadirCutOff: 0,
     totalTepatWaktuCutOff: 0,
@@ -56,6 +58,7 @@ export default function DashboardAbsensiPage() {
     totalAlphaCutOff: 0,
     totalCutiCutOff: 0,
     totalIzinCutOff: 0,
+    totalSakitCutOff: 0,
     totalLiburCutOff: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -97,12 +100,14 @@ export default function DashboardAbsensiPage() {
           terlambatHariIni: data.terlambatHariIni || 0,
           cutiHariIni: data.cutiHariIni || 0,
           izinHariIni: data.izinHariIni || 0,
+          sakitHariIni: data.sakitHariIni || 0,
           liburHariIni: data.liburHariIni || 0,
           alphaHariIni: data.alphaHariIni || 0,
           kehadiranHariIniRate: data.kehadiranHariIniRate ?? 0,
           kehadiranBulanIni: data.kehadiranBulanIni || 0,
           cutiRateBulanIni: data.cutiRateBulanIni || 0,
           izinRateBulanIni: data.izinRateBulanIni || 0,
+          sakitRateBulanIni: data.sakitRateBulanIni || 0,
           totalDinasAktif: data.totalDinasAktif || 0,
           totalHadirCutOff: data.totalHadirCutOff || 0,
           totalTepatWaktuCutOff: data.totalTepatWaktuCutOff || 0,
@@ -110,6 +115,7 @@ export default function DashboardAbsensiPage() {
           totalAlphaCutOff: data.totalAlphaCutOff || 0,
           totalCutiCutOff: data.totalCutiCutOff || 0,
           totalIzinCutOff: data.totalIzinCutOff || 0,
+          totalSakitCutOff: data.totalSakitCutOff || 0,
           totalLiburCutOff: data.totalLiburCutOff || 0,
         });
       })
@@ -185,7 +191,7 @@ export default function DashboardAbsensiPage() {
     });
   }, []);
 
-  // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti + Izin) * 100) / (Total Karyawan - Libur Hari Ini)
+  // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Karyawan - Libur Hari Ini)
   const wajibHadirHariIni = Math.max(0, stats.totalKaryawan - stats.liburHariIni);
   const hadirPercent =
     stats.kehadiranHariIniRate > 0
@@ -194,7 +200,7 @@ export default function DashboardAbsensiPage() {
       ? Math.min(
           Number(
             (
-              ((stats.hadirHariIni + stats.cutiHariIni + stats.izinHariIni) * 100) /
+              ((stats.hadirHariIni + stats.cutiHariIni + stats.izinHariIni + stats.sakitHariIni) * 100) /
               wajibHadirHariIni
             ).toFixed(1)
           ),
@@ -313,7 +319,7 @@ export default function DashboardAbsensiPage() {
               </span>
             </div>
             <p className="text-[11px] text-emerald-600 font-semibold mt-1 font-mono tabular-nums">
-              {stats.tepatWaktuHariIni} Tepat • {stats.terlambatHariIni} Telat • {stats.cutiHariIni + stats.izinHariIni} Cuti/Izin
+              {stats.tepatWaktuHariIni} Tepat • {stats.terlambatHariIni} Telat • {stats.cutiHariIni + stats.izinHariIni + stats.sakitHariIni} Cuti/Izin/Sakit
             </p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
@@ -373,7 +379,7 @@ export default function DashboardAbsensiPage() {
                   Kedisiplinan Kehadiran Bulan Ini
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Rumus: (Tepat Waktu + Terlambat + Cuti + Izin) × 100 / (Hari Kerja - Libur)
+                  Rumus: (Tepat Waktu + Terlambat + Cuti + Izin + Sakit) × 100 / (Hari Kerja - Libur)
                 </p>
               </div>
               <span className="badge badge-sm font-bold bg-blue-50 text-[#0173b6] border-blue-200">
@@ -436,8 +442,8 @@ export default function DashboardAbsensiPage() {
                     <strong className="text-amber-800">{stats.totalTelatCutOff} Hr</strong>
                   </div>
                   <div className="bg-indigo-50/70 border border-indigo-200/60 rounded-lg px-2.5 py-1.5">
-                    <span className="block text-[9px] font-sans font-bold uppercase text-indigo-700">Cuti &amp; Izin</span>
-                    <strong className="text-indigo-800">{stats.totalCutiCutOff + stats.totalIzinCutOff} Hr</strong>
+                    <span className="block text-[9px] font-sans font-bold uppercase text-indigo-700">Cuti, Izin &amp; Sakit</span>
+                    <strong className="text-indigo-800">{stats.totalCutiCutOff + stats.totalIzinCutOff + stats.totalSakitCutOff} Hr</strong>
                   </div>
                   <div className="bg-rose-50/70 border border-rose-200/60 rounded-lg px-2.5 py-1.5">
                     <span className="block text-[9px] font-sans font-bold uppercase text-rose-700">Alpha</span>
@@ -493,6 +499,24 @@ export default function DashboardAbsensiPage() {
                 </p>
                 <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
                   Verifikasi pengajuan cuti dan kalender izin staf
+                </p>
+              </div>
+            </Link>
+
+            {/* Link 2b: Persetujuan & Rekap Lembur */}
+            <Link
+              href="/admin/kehadiran/lembur"
+              className="p-3.5 rounded-xl border border-slate-200/90 hover:border-[#0173b6] hover:bg-sky-50/40 transition-all flex items-start gap-3 group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-sky-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0 group-hover:scale-105 transition-transform">
+                <Clock size={18} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-900 group-hover:text-[#0173b6] transition-colors truncate">
+                  Persetujuan &amp; Rekap Lembur
+                </p>
+                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                  ACC lembur, bukti absensi lembur, &amp; rekap HC
                 </p>
               </div>
             </Link>

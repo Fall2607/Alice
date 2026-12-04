@@ -251,8 +251,8 @@ export async function createDelegasiOvertimeEntries(options: {
 
     await client.query(
       `INSERT INTO pengajuan_lembur
-        (karyawan_id, tanggal_pengajuan, tanggal_lembur, jam_mulai, jam_selesai, kegiatan, tipe_lembur, status, assigner_id)
-       VALUES ($1, CURRENT_DATE, $2, $3::timestamp, $4::timestamp, $5, 'Penugasan', 'Pending', $6)`,
+        (karyawan_id, tanggal_pengajuan, tanggal_lembur, jam_mulai, jam_selesai, kegiatan, tipe_lembur, status, approval_stage, assigner_id, atasan_approved_by_id, atasan_approved_at)
+       VALUES ($1, CURRENT_DATE, $2, $3::timestamp, $4::timestamp, $5, 'Penugasan', 'Pending', 'Menunggu HC', $6, $6, CASE WHEN $6::uuid IS NOT NULL THEN NOW() ELSE NULL END)`,
       [
         delegasiKaryawanId,
         slot.tanggal,

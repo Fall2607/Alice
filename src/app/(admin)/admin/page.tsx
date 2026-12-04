@@ -59,12 +59,14 @@ interface AbsensiDashboardStats {
   terlambatHariIni: number;
   cutiHariIni?: number;
   izinHariIni?: number;
+  sakitHariIni?: number;
   liburHariIni?: number;
   alphaHariIni: number;
   kehadiranHariIniRate?: number;
   kehadiranBulanIni: number;
   cutiRateBulanIni?: number;
   izinRateBulanIni?: number;
+  sakitRateBulanIni?: number;
   totalDinasAktif?: number;
   totalHadirCutOff?: number;
   totalTepatWaktuCutOff?: number;
@@ -72,6 +74,7 @@ interface AbsensiDashboardStats {
   totalAlphaCutOff?: number;
   totalCutiCutOff?: number;
   totalIzinCutOff?: number;
+  totalSakitCutOff?: number;
   totalLiburCutOff?: number;
   personalRekap?: {
     hadir: number;
@@ -81,10 +84,12 @@ interface AbsensiDashboardStats {
     libur: number;
     cuti: number;
     izin: number;
+    sakit?: number;
     hariWajibNonLibur: number;
     kehadiranRate: number;
     cutiRate: number;
     izinRate: number;
+    sakitRate?: number;
   } | null;
   cutOffStart?: string;
   cutOffEnd?: string;
@@ -475,6 +480,7 @@ export default function DashboardAdminPage() {
         late: stats.personalRekap.telat,
         cuti: stats.personalRekap.cuti,
         izin: stats.personalRekap.izin,
+        sakit: stats.personalRekap.sakit ?? 0,
         alpha: stats.personalRekap.alpha,
         libur: stats.personalRekap.libur,
         discipline: stats.personalRekap.kehadiranRate,
@@ -1407,7 +1413,7 @@ export default function DashboardAdminPage() {
                           : `Monitoring Kehadiran Tim ${karyawanProfile?.nama_departemen || "Unit"} Hari Ini`}
                       </h3>
                       <p className="text-xs text-slate-500 font-medium mt-0.5">
-                        Rata-rata kehadiran cut-off 26–25: (Tepat Waktu + Terlambat + Cuti + Izin) / (Hari Kerja - Libur)
+                        Rata-rata kehadiran cut-off 26–25: (Tepat Waktu + Terlambat + Cuti + Izin + Sakit) / (Hari Kerja - Libur)
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
@@ -1419,7 +1425,7 @@ export default function DashboardAdminPage() {
                           Rate Cut-Off
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+                      <div className="flex flex-wrap items-center justify-end gap-2 text-[10px] font-mono tabular-nums text-slate-400">
                         <span>
                           Tepat: <strong className="text-emerald-600">{stats.totalTepatWaktuCutOff ?? 0}</strong>
                         </span>
@@ -1430,6 +1436,10 @@ export default function DashboardAdminPage() {
                         <span>•</span>
                         <span>
                           Cuti: <strong className="text-indigo-600">{stats.cutiRateBulanIni ?? 0}%</strong>
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Sakit: <strong className="text-teal-600">{stats.sakitRateBulanIni ?? 0}%</strong>
                         </span>
                       </div>
                     </div>
