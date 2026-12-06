@@ -12,15 +12,12 @@ import {
   ChevronRight,
   Grid,
   Users,
-  AlertTriangle,
-  RotateCcw,
   X,
   Loader2,
   Layers,
   FileText,
   UserCheck,
   CalendarDays,
-  Info,
   FileHeart,
   Stethoscope,
   ExternalLink,
@@ -35,7 +32,7 @@ if (typeof window !== "undefined") {
 }
 
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
-import { showSuccessToast, showErrorToast, showInfoToast } from "@/app/components/admin/Alert";
+import { showSuccessToast, showErrorToast } from "@/app/components/admin/Alert";
 
 interface CutiRecord {
   id: string;
@@ -54,6 +51,7 @@ interface CutiRecord {
   keterangan?: string;
   atasan_id?: string;
   spv_id?: string;
+  tanggal_pengajuan?: string;
   created_at?: string;
 }
 
@@ -97,6 +95,7 @@ interface SuratSakitRecord {
   ukuran_file?: string;
   status: string;
   tanggal_pengajuan?: string;
+  created_at?: string;
 }
 
 type FormOption = { value: string | number; label: string };
@@ -147,7 +146,7 @@ export default function ApprovalCutiPage() {
   const [userInfo, setUserInfo] = useState<{ karyawan_id?: string; role?: string } | null>(null);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [isHCAdminUser, setIsHCAdminUser] = useState(false);
-  const [filterPending, setFilterPending] = useState<"All" | "Atasan" | "SPV" | "HC">("All");
+  const [filterPending, setFilterPending] = useState<"All" | "Atasan" | "SPV" | "HC" | "SuratSakit">("All");
   const [activeTab, setActiveTab] = useState<"DASHBOARD" | "HISTORY">("DASHBOARD");
 
   // History Tab states
@@ -567,20 +566,63 @@ export default function ApprovalCutiPage() {
     });
   };
 
-  // Hitung jumlah pengajuan per status
-  const countAtasan = useMemo(() => pendingLeaves.filter((c) => c.status === "Menunggu Atasan").length, [pendingLeaves]);
-  const countSpv = useMemo(() => pendingLeaves.filter((c) => c.status === "Menunggu SPV").length, [pendingLeaves]);
-  const countHc = useMemo(() => pendingLeaves.filter((c) => c.status === "Menunggu HC").length, [pendingLeaves]);
+  // Hitung jumlah pengajuan per status (gabungan Cuti & Surat Sakit)
+  const countAtasan = useMemo(
+    () =>
+      pendingLeaves.filter((c) => c.status === "Menunggu Atasan").length +
+      pendingSuratSakit.filter((s) => s.status === "Menunggu Atasan").length,
+    [pendingLeaves, pendingSuratSakit]
+  );
+  const countSpv = useMemo(
+    () => pendingLeaves.filter((c) => c.status === "Menunggu SPV").length,
+    [pendingLeaves]
+  );
+  const countHc = useMemo(
+    () =>
+      pendingLeaves.filter((c) => c.status === "Menunggu HC").length +
+      pendingSuratSakit.filter(
+        (s) => s.status === "Menunggu HC" || s.status === "Menunggu Verifikasi HC"
+      ).length,
+    [pendingLeaves, pendingSuratSakit]
+  );
+  const countSuratSakit = pendingSuratSakit.length;
+  const totalPendingCount = pendingLeaves.length + pendingSuratSakit.length;
 
-  const displayPendingLeaves = useMemo(() => {
-    return pendingLeaves.filter((c) => {
+  type UnifiedPendingItem =
+    | { readonly kind: "cuti"; readonly sortDate: string; readonly data: CutiRecord }
+    | { readonly kind: "surat_sakit"; readonly sortDate: string; readonly data: SuratSakitRecord };
+
+  const displayPendingItems = useMemo(() => {
+    const cutiItems: UnifiedPendingItem[] = pendingLeaves.map((c) => ({
+      kind: "cuti",
+      sortDate: c.created_at || c.tanggal_pengajuan || c.tanggal_mulai || "",
+      data: c,
+    }));
+
+    const skdItems: UnifiedPendingItem[] = pendingSuratSakit.map((s) => ({
+      kind: "surat_sakit",
+      sortDate: s.created_at || s.tanggal_pengajuan || s.tanggal_mulai || "",
+      data: s,
+    }));
+
+    const combined = [...cutiItems, ...skdItems].sort((a, b) =>
+      b.sortDate.localeCompare(a.sortDate)
+    );
+
+    return combined.filter((item) => {
       if (filterPending === "All") return true;
-      if (filterPending === "Atasan") return c.status === "Menunggu Atasan";
-      if (filterPending === "SPV") return c.status === "Menunggu SPV";
-      if (filterPending === "HC") return c.status === "Menunggu HC";
+      if (filterPending === "SuratSakit") return item.kind === "surat_sakit";
+      if (filterPending === "Atasan") return item.data.status === "Menunggu Atasan";
+      if (filterPending === "SPV") return item.data.status === "Menunggu SPV";
+      if (filterPending === "HC") {
+        return (
+          item.data.status === "Menunggu HC" ||
+          item.data.status === "Menunggu Verifikasi HC"
+        );
+      }
       return true;
     });
-  }, [pendingLeaves, filterPending]);
+  }, [pendingLeaves, pendingSuratSakit, filterPending]);
 
   // Options unit departemen untuk History
   const unitOptions: FormOption[] = useMemo(() => {
@@ -702,7 +744,7 @@ export default function ApprovalCutiPage() {
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Menunggu</p>
             <p className="text-2xl font-black text-amber-600 font-mono tabular-nums mt-0.5">
-              {pendingLeaves.length} <span className="text-xs font-semibold text-slate-400 font-sans">Pengajuan</span>
+              {totalPendingCount} <span className="text-xs font-semibold text-slate-400 font-sans">Pengajuan</span>
             </p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
@@ -951,7 +993,7 @@ export default function ApprovalCutiPage() {
               )}
             </div>
 
-            {/* SUB-SECTION 2: DAFTAR MENUNGGU PERSETUJUAN */}
+            {/* SUB-SECTION 2: DAFTAR MENUNGGU PERSETUJUAN (GABUNGAN CUTI & SURAT SAKIT) */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
@@ -960,12 +1002,12 @@ export default function ApprovalCutiPage() {
                     <span>Antrean Pengajuan Menunggu Tindak Lanjut</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Tinjau rincian alasan cuti, durasi, dan tentukan persetujuan atau penolakan.
+                    Tinjau rincian pengajuan cuti maupun surat sakit (SKD), durasi, lampiran, dan tentukan persetujuan atau penolakan.
                   </p>
                 </div>
 
                 {/* Filter Status Pills */}
-                {pendingLeaves.length > 0 && (
+                {totalPendingCount > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       onClick={() => setFilterPending("All")}
@@ -975,7 +1017,7 @@ export default function ApprovalCutiPage() {
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                       }`}
                     >
-                      Semua [{pendingLeaves.length}]
+                      Semua [{totalPendingCount}]
                     </button>
                     <button
                       onClick={() => setFilterPending("Atasan")}
@@ -1007,45 +1049,220 @@ export default function ApprovalCutiPage() {
                     >
                       Tunggu HC [{countHc}]
                     </button>
+                    <button
+                      onClick={() => setFilterPending("SuratSakit")}
+                      className={`btn btn-xs rounded-xl font-bold text-[11px] transition-all gap-1 ${
+                        filterPending === "SuratSakit"
+                          ? "bg-rose-600 text-white shadow-xs"
+                          : "bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100"
+                      }`}
+                    >
+                      <FileHeart size={12} />
+                      <span>Surat Sakit [{countSuratSakit}]</span>
+                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Pending List Cards */}
+              {/* Pending List Cards (Cuti & Surat Sakit Terintegrasi) */}
               {isLoading ? (
                 <div className="flex items-center justify-center py-20">
                   <Loader2 className="w-8 h-8 text-[#0173b6] animate-spin" />
                 </div>
-              ) : pendingLeaves.length === 0 ? (
+              ) : totalPendingCount === 0 ? (
                 <div className="text-center py-16 flex flex-col items-center">
                   <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center mb-3 text-emerald-600 border border-emerald-100">
                     <CheckCircle2 size={32} />
                   </div>
                   <h3 className="text-base font-bold text-slate-800">Semua Beres!</h3>
                   <p className="text-slate-500 text-xs mt-0.5 max-w-sm">
-                    Tidak ada pengajuan cuti yang tertunda atau membutuhkan persetujuan Anda saat ini.
+                    Tidak ada pengajuan cuti atau surat sakit yang tertunda atau membutuhkan persetujuan Anda saat ini.
                   </p>
                 </div>
-              ) : displayPendingLeaves.length === 0 ? (
+              ) : displayPendingItems.length === 0 ? (
                 <div className="text-center py-12">
                   <p className="text-xs font-bold text-slate-400">
-                    Tidak ada pengajuan cuti pada filter status yang dipilih.
+                    Tidak ada pengajuan pada filter yang dipilih.
                   </p>
                 </div>
               ) : (
                 <div className="grid gap-4">
-                  {displayPendingLeaves.map((cuti) => {
+                  {displayPendingItems.map((item) => {
+                    if (item.kind === "surat_sakit") {
+                      const skd = item.data;
+                      const isSelf = Boolean(
+                        userInfo?.karyawan_id && skd.karyawan_id === userInfo.karyawan_id
+                      );
+                      const isDirectAtasan = Boolean(
+                        userInfo?.karyawan_id && skd.atasan_id === userInfo.karyawan_id
+                      );
+                      const userRoleLower = (userInfo?.role || "").toLowerCase();
+                      const isSuperAdmin =
+                        userRoleLower === "admin" || userRoleLower === "superadmin";
+
+                      const isHCStep =
+                        skd.status === "Menunggu HC" || skd.status === "Menunggu Verifikasi HC";
+
+                      const canApproveSkd =
+                        !isSelf &&
+                        ((skd.status === "Menunggu Atasan" && (isDirectAtasan || isSuperAdmin)) ||
+                          (isHCStep && isHCAdminUser));
+
+                      return (
+                        <div
+                          key={`skd-${skd.id}`}
+                          className="p-5 rounded-2xl border border-rose-200/80 bg-rose-50/10 hover:border-rose-300 shadow-2xs transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+                        >
+                          <div className="flex-1 space-y-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="badge badge-sm bg-rose-600 text-white border-0 font-bold text-[10px] uppercase tracking-wider gap-1">
+                                <FileHeart size={11} />
+                                Surat Sakit (SKD)
+                              </span>
+                              <span className="badge badge-sm badge-warning font-bold text-[10px] uppercase tracking-wider text-slate-900 border-amber-300">
+                                {skd.status}
+                              </span>
+                              <span className="badge badge-sm bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">
+                                ✓ Shift Sakit Terplot di Absensi
+                              </span>
+                              {skd.nama_acc_atasan && (
+                                <span className="badge badge-sm bg-blue-50 text-[#0173b6] border border-blue-200 font-bold text-[10px]">
+                                  ACC Atasan: {skd.nama_acc_atasan}
+                                </span>
+                              )}
+                              {skd.nama_delegasi && (
+                                <span className="badge badge-sm bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
+                                  Delegasi: {skd.nama_delegasi}
+                                  {skd.is_delegasi_lembur ? " • Lembur" : ""}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center font-black text-sm shrink-0">
+                                {skd.nama_lengkap.charAt(0)}
+                              </div>
+                              <div>
+                                <h3 className="text-base font-bold text-slate-900 leading-snug">
+                                  {skd.nama_lengkap}
+                                </h3>
+                                <p className="text-xs font-medium text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <Briefcase size={13} className="text-slate-400" />
+                                  <span>{skd.nama_jabatan || "Karyawan"}</span>
+                                  {skd.nama_departemen && <span>• {skd.nama_departemen}</span>}
+                                  {skd.nama_atasan && (
+                                    <span>
+                                      • Atasan (1 Level): <strong>{skd.nama_atasan}</strong>
+                                    </span>
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/70 text-xs">
+                              <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  Faskes &amp; Dokter
+                                </p>
+                                <p className="text-xs font-bold text-slate-800 mt-0.5 flex items-center gap-1">
+                                  <Stethoscope size={12} className="text-[#0173b6] shrink-0" />
+                                  <span className="truncate">
+                                    {skd.nama_dokter} ({skd.nama_faskes})
+                                  </span>
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  Durasi Sakit
+                                </p>
+                                <p className="text-xs font-black text-[#0173b6] font-mono tabular-nums mt-0.5">
+                                  {skd.jumlah_hari} Hari
+                                </p>
+                              </div>
+                              <div className="col-span-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  Tanggal Istirahat &amp; Kembali Kerja
+                                </p>
+                                <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mt-0.5 font-mono tabular-nums">
+                                  <CalendarIcon size={13} className="text-[#0173b6]" />
+                                  {skd.tanggal_mulai === skd.tanggal_selesai
+                                    ? new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")
+                                    : `${new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")} s/d ${new Date(skd.tanggal_selesai).toLocaleDateString("id-ID")}`}
+                                </p>
+                                {skd.tanggal_kembali_kerja && (
+                                  <p className="text-[11px] font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
+                                    Kembali kerja:{" "}
+                                    {new Date(`${skd.tanggal_kembali_kerja}T00:00:00`).toLocaleDateString(
+                                      "id-ID"
+                                    )}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100">
+                              <div>
+                                <span className="text-[10px] font-bold uppercase text-slate-400 mr-1.5">
+                                  Diagnosa:
+                                </span>
+                                <span className="italic">&quot;{skd.diagnosa}&quot;</span>
+                              </div>
+                              {skd.file_url && (
+                                <a
+                                  href={getSafeImageUrl(skd.file_url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0173b6] font-bold text-[11px] shrink-0 transition-colors"
+                                >
+                                  <FileText size={13} />
+                                  <span>Lihat Lampiran SKD</span>
+                                  <ExternalLink size={12} />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex lg:flex-col gap-2.5 min-w-[190px] shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                            {canApproveSkd ? (
+                              <>
+                                <button
+                                  onClick={() => handleApproveRejectSuratSakit(skd, "approve")}
+                                  className="btn btn-sm flex-1 lg:flex-none min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 text-xs uppercase tracking-wider gap-1.5"
+                                >
+                                  <CheckCircle2 size={16} />
+                                  <span>{isHCStep ? "Ketahui (HC)" : "Setujui"}</span>
+                                </button>
+                                <button
+                                  onClick={() => handleApproveRejectSuratSakit(skd, "reject")}
+                                  className="btn btn-sm flex-1 lg:flex-none min-h-[42px] bg-white hover:bg-rose-50 text-rose-600 font-bold rounded-xl border border-rose-200 shadow-2xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider gap-1.5"
+                                >
+                                  <XCircle size={16} />
+                                  <span>Tolak</span>
+                                </button>
+                              </>
+                            ) : (
+                              <div className="flex-1 flex flex-col items-center justify-center p-3 bg-slate-50 text-slate-500 rounded-xl border border-slate-200 text-xs font-semibold text-center gap-1">
+                                <Clock size={16} className="text-amber-500" />
+                                <span className="text-[11px] font-bold">{skd.status}</span>
+                                <span className="text-[10px] text-slate-400">
+                                  {skd.status === "Menunggu Atasan" && skd.nama_atasan
+                                    ? `Menunggu ACC 1-level: ${skd.nama_atasan}`
+                                    : "Menunggu diketahui oleh HC"}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const cuti = item.data;
                     const isSelf = Boolean(userInfo?.karyawan_id && cuti.karyawan_id === userInfo.karyawan_id);
                     const isDirectAtasan = Boolean(userInfo?.karyawan_id && cuti.atasan_id === userInfo.karyawan_id);
                     const isDirectSPV = Boolean(userInfo?.karyawan_id && cuti.spv_id === userInfo.karyawan_id);
                     const userRoleLower = (userInfo?.role || "").toLowerCase();
                     const isSuperAdmin = userRoleLower === "admin" || userRoleLower === "superadmin";
 
-                    // Aturan wewenang persetujuan cuti:
-                    // 1. Pemohon tidak dapat menyetujui pengajuannya sendiri
-                    // 2. Tahap Menunggu HC: User HC atau Admin
-                    // 3. Tahap Menunggu Atasan: Atasan langsung (termasuk SPV HC jika bawahannya staff HC) atau Admin
-                    // 4. Tahap Menunggu SPV: SPV dari atasan pemohon atau Admin
                     const canApproveThis =
                       !isSelf &&
                       ((cuti.status === "Menunggu HC" && isHCAdminUser) ||
@@ -1054,12 +1271,15 @@ export default function ApprovalCutiPage() {
 
                     return (
                       <div
-                        key={cuti.id}
+                        key={`cuti-${cuti.id}`}
                         className="p-5 rounded-2xl border border-slate-200/90 bg-white hover:border-[#0173b6]/40 shadow-2xs hover:shadow-xs transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-5"
                       >
                         <div className="flex-1 space-y-3">
                           {/* Top Badges */}
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="badge badge-sm bg-[#0173b6] text-white border-0 font-bold text-[10px] uppercase tracking-wider">
+                              Cuti / Izin
+                            </span>
                             <span className="badge badge-sm badge-warning font-bold text-[10px] uppercase tracking-wider text-slate-900 border-amber-300">
                               {cuti.status.replace("_", " ")}
                             </span>
@@ -1119,7 +1339,7 @@ export default function ApprovalCutiPage() {
                               <span className="text-[10px] font-bold uppercase text-slate-400 shrink-0 mt-0.5">
                                 Alasan:
                               </span>
-                              <span className="italic">"{cuti.alasan}"</span>
+                              <span className="italic">&quot;{cuti.alasan}&quot;</span>
                             </div>
                           )}
                         </div>
@@ -1167,207 +1387,6 @@ export default function ApprovalCutiPage() {
                                   : cuti.status === "Menunggu SPV" && cuti.nama_spv
                                   ? `Menunggu persetujuan SPV (${cuti.nama_spv})`
                                   : "Menunggu persetujuan tingkat sebelumnya"}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* SUB-SECTION 3: ANTREAN VERIFIKASI SURAT SAKIT (1 LEVEL ATASAN LANGSUNG + DIKETAHUI HC) */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-6 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div>
-                  <h2 className="text-xl font-bold text-[#05445e] tracking-tight flex items-center gap-2">
-                    <FileHeart size={20} className="text-[#0173b6]" />
-                    <span>Antrean Persetujuan Surat Sakit (SKD)</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Jadwal shift karyawan telah otomatis terplot <strong>Sakit</strong> saat submit. Persetujuan cukup <strong>1 level Atasan Langsung</strong> lalu <strong>Diketahui HC</strong>.
-                  </p>
-                </div>
-                <span className="badge badge-sm bg-blue-50 text-[#0173b6] border border-blue-200 font-mono tabular-nums font-bold px-3 py-2.5">
-                  {pendingSuratSakit.length} Surat Sakit Menunggu
-                </span>
-              </div>
-
-              {isLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="w-7 h-7 text-[#0173b6] animate-spin" />
-                </div>
-              ) : pendingSuratSakit.length === 0 ? (
-                <div className="text-center py-12 flex flex-col items-center">
-                  <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center mb-2.5 text-emerald-600 border border-emerald-100">
-                    <CheckCircle2 size={28} />
-                  </div>
-                  <h3 className="text-sm font-bold text-slate-800">
-                    Tidak Ada Surat Sakit Tertunda
-                  </h3>
-                  <p className="text-slate-500 text-xs mt-0.5 max-w-sm">
-                    Seluruh laporan surat keterangan sakit bawahan / RS telah ditindaklanjuti.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {pendingSuratSakit.map((skd) => {
-                    const isSelf = Boolean(
-                      userInfo?.karyawan_id && skd.karyawan_id === userInfo.karyawan_id
-                    );
-                    const isDirectAtasan = Boolean(
-                      userInfo?.karyawan_id && skd.atasan_id === userInfo.karyawan_id
-                    );
-                    const userRoleLower = (userInfo?.role || "").toLowerCase();
-                    const isSuperAdmin =
-                      userRoleLower === "admin" || userRoleLower === "superadmin";
-
-                    const isHCStep =
-                      skd.status === "Menunggu HC" || skd.status === "Menunggu Verifikasi HC";
-
-                    const canApproveSkd =
-                      !isSelf &&
-                      ((skd.status === "Menunggu Atasan" && (isDirectAtasan || isSuperAdmin)) ||
-                        (isHCStep && isHCAdminUser));
-
-                    return (
-                      <div
-                        key={skd.id}
-                        className="p-5 rounded-2xl border border-slate-200/90 bg-white hover:border-[#0173b6]/40 shadow-2xs transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-5"
-                      >
-                        <div className="flex-1 space-y-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="badge badge-sm badge-warning font-bold text-[10px] uppercase tracking-wider text-slate-900 border-amber-300">
-                              {skd.status}
-                            </span>
-                            <span className="badge badge-sm bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">
-                              ✓ Shift Sakit Terplot di Absensi
-                            </span>
-                            {skd.nama_acc_atasan && (
-                              <span className="badge badge-sm bg-blue-50 text-[#0173b6] border border-blue-200 font-bold text-[10px]">
-                                ACC Atasan: {skd.nama_acc_atasan}
-                              </span>
-                            )}
-                            {skd.nama_delegasi && (
-                              <span className="badge badge-sm bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
-                                Delegasi: {skd.nama_delegasi}
-                                {skd.is_delegasi_lembur ? " • Lembur" : ""}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0173b6] border border-blue-100 flex items-center justify-center font-black text-sm shrink-0">
-                              {skd.nama_lengkap.charAt(0)}
-                            </div>
-                            <div>
-                              <h3 className="text-base font-bold text-slate-900 leading-snug">
-                                {skd.nama_lengkap}
-                              </h3>
-                              <p className="text-xs font-medium text-slate-400 flex items-center gap-1.5 mt-0.5">
-                                <Briefcase size={13} className="text-slate-400" />
-                                <span>{skd.nama_jabatan || "Karyawan"}</span>
-                                {skd.nama_departemen && <span>• {skd.nama_departemen}</span>}
-                                {skd.nama_atasan && (
-                                  <span>
-                                    • Atasan (1 Level): <strong>{skd.nama_atasan}</strong>
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/70 text-xs">
-                            <div>
-                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                Faskes &amp; Dokter
-                              </p>
-                              <p className="text-xs font-bold text-slate-800 mt-0.5 flex items-center gap-1">
-                                <Stethoscope size={12} className="text-[#0173b6] shrink-0" />
-                                <span className="truncate">
-                                  {skd.nama_dokter} ({skd.nama_faskes})
-                                </span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                Durasi Sakit
-                              </p>
-                              <p className="text-xs font-black text-[#0173b6] font-mono tabular-nums mt-0.5">
-                                {skd.jumlah_hari} Hari
-                              </p>
-                            </div>
-                            <div className="col-span-2">
-                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                Tanggal Istirahat &amp; Kembali Kerja
-                              </p>
-                              <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mt-0.5 font-mono tabular-nums">
-                                <CalendarIcon size={13} className="text-[#0173b6]" />
-                                {skd.tanggal_mulai === skd.tanggal_selesai
-                                  ? new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")
-                                  : `${new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")} s/d ${new Date(skd.tanggal_selesai).toLocaleDateString("id-ID")}`}
-                              </p>
-                              {skd.tanggal_kembali_kerja && (
-                                <p className="text-[11px] font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
-                                  Kembali kerja:{" "}
-                                  {new Date(`${skd.tanggal_kembali_kerja}T00:00:00`).toLocaleDateString(
-                                    "id-ID"
-                                  )}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100">
-                            <div>
-                              <span className="text-[10px] font-bold uppercase text-slate-400 mr-1.5">
-                                Diagnosa:
-                              </span>
-                              <span className="italic">&quot;{skd.diagnosa}&quot;</span>
-                            </div>
-                            {skd.file_url && (
-                              <a
-                                href={getSafeImageUrl(skd.file_url)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0173b6] font-bold text-[11px] shrink-0 transition-colors"
-                              >
-                                <FileText size={13} />
-                                <span>Lihat Lampiran SKD</span>
-                                <ExternalLink size={12} />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex lg:flex-col gap-2.5 min-w-[190px] shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
-                          {canApproveSkd ? (
-                            <>
-                              <button
-                                onClick={() => handleApproveRejectSuratSakit(skd, "approve")}
-                                className="btn btn-sm flex-1 lg:flex-none min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 text-xs uppercase tracking-wider gap-1.5"
-                              >
-                                <CheckCircle2 size={16} />
-                                <span>{isHCStep ? "Ketahui (HC)" : "Setujui"}</span>
-                              </button>
-                              <button
-                                onClick={() => handleApproveRejectSuratSakit(skd, "reject")}
-                                className="btn btn-sm flex-1 lg:flex-none min-h-[42px] bg-white hover:bg-rose-50 text-rose-600 font-bold rounded-xl border border-rose-200 shadow-2xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider gap-1.5"
-                              >
-                                <XCircle size={16} />
-                                <span>Tolak</span>
-                              </button>
-                            </>
-                          ) : (
-                            <div className="flex-1 flex flex-col items-center justify-center p-3 bg-slate-50 text-slate-500 rounded-xl border border-slate-200 text-xs font-semibold text-center gap-1">
-                              <Clock size={16} className="text-amber-500" />
-                              <span className="text-[11px] font-bold">{skd.status}</span>
-                              <span className="text-[10px] text-slate-400">
-                                {skd.status === "Menunggu Atasan" && skd.nama_atasan
-                                  ? `Menunggu ACC 1-level: ${skd.nama_atasan}`
-                                  : "Menunggu diketahui oleh HC"}
                               </span>
                             </div>
                           )}
@@ -1560,7 +1579,7 @@ export default function ApprovalCutiPage() {
                           {new Date(cuti.tanggal_selesai).toLocaleDateString("id-ID")}
                         </p>
                         {cuti.alasan && (
-                          <p className="text-xs text-slate-500 italic">"{cuti.alasan}"</p>
+                          <p className="text-xs text-slate-500 italic">&quot;{cuti.alasan}&quot;</p>
                         )}
                       </div>
 
@@ -1651,7 +1670,7 @@ export default function ApprovalCutiPage() {
                   <span className="text-slate-400 text-[10px] uppercase font-bold block mb-0.5">
                     Alasan:
                   </span>
-                  <p className="italic text-slate-700">"{selectedCalendarCuti.alasan}"</p>
+                  <p className="italic text-slate-700">&quot;{selectedCalendarCuti.alasan}&quot;</p>
                 </div>
               )}
             </div>
@@ -1759,7 +1778,7 @@ export default function ApprovalCutiPage() {
 
                     {cuti.alasan && (
                       <p className="text-xs text-slate-600 italic bg-slate-50/50 p-2 rounded-lg border border-slate-100">
-                        "{cuti.alasan}"
+                        &quot;{cuti.alasan}&quot;
                       </p>
                     )}
                   </div>

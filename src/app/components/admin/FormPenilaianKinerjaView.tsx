@@ -37,6 +37,7 @@ import {
   ThumbsUp,
   RotateCcw,
   BookOpen,
+  Loader2,
 } from "lucide-react";
 
 export interface FormAssessmentData {
@@ -63,6 +64,7 @@ export interface FormAssessmentData {
 interface FormPenilaianKinerjaViewProps {
   readonly karyawan: KaryawanKontrakItem;
   readonly readOnly?: boolean;
+  readonly isSaving?: boolean;
   readonly onSave?: (data: FormAssessmentData) => void;
   readonly onCancel?: () => void;
 }
@@ -132,6 +134,7 @@ const SCORE_PRESETS = [
 export default function FormPenilaianKinerjaView({
   karyawan,
   readOnly = false,
+  isSaving = false,
   onSave,
   onCancel,
 }: FormPenilaianKinerjaViewProps) {
@@ -150,28 +153,35 @@ export default function FormPenilaianKinerjaView({
   const [scores, setScores] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
     INDIKATOR_PENILAIAN_LIST.forEach((ind) => {
-      initial[ind.id] = 35;
+      const savedVal = karyawan.hasil?.scores?.[ind.id];
+      initial[ind.id] = typeof savedVal === "number" ? savedVal : 35;
     });
     return initial;
   });
 
   const [kelebihan, setKelebihan] = useState(
-    "Disiplin, teliti dalam bekerja, dan mampu berkomunikasi dengan baik kepada rekan kerja maupun pasien.",
+    karyawan.hasil?.kelebihan ??
+      "Disiplin, teliti dalam bekerja, dan mampu berkomunikasi dengan baik kepada rekan kerja maupun pasien.",
   );
   const [kekurangan, setKekurangan] = useState(
-    "Perlu peningkatan manajemen waktu dalam menangani beban kerja saat situasi padat.",
+    karyawan.hasil?.kekurangan ??
+      "Perlu peningkatan manajemen waktu dalam menangani beban kerja saat situasi padat.",
   );
   const [pelatihan, setPelatihan] = useState(
-    "Pelatihan Service Excellence dan Komunikasi Efektif Rumah Sakit.",
+    karyawan.hasil?.pelatihan ??
+      "Pelatihan Service Excellence dan Komunikasi Efektif Rumah Sakit.",
   );
   const [catatanSaran, setCatatanSaran] = useState(
-    "Kinerja secara umum memenuhi standar operasional dan direkomendasikan untuk dipertahankan.",
+    karyawan.hasil?.catatanSaran ??
+      "Kinerja secara umum memenuhi standar operasional dan direkomendasikan untuk dipertahankan.",
   );
 
   const [rekomendasiUtama, setRekomendasiUtama] = useState<
     "KONTRAK" | "TETAP" | "MUTASI" | "PROMOSI" | "DEMOSI" | "TIDAK_LANJUT"
-  >("KONTRAK");
-  const [kontrakTahun, setKontrakTahun] = useState<number>(1);
+  >(karyawan.hasil?.rekomendasi?.tipe ?? "KONTRAK");
+  const [kontrakTahun, setKontrakTahun] = useState<number>(
+    karyawan.hasil?.kontrakTahun ?? 1,
+  );
 
   const activeIndikators = useMemo(() => {
     return INDIKATOR_PENILAIAN_LIST.filter((ind) => {
@@ -967,10 +977,20 @@ export default function FormPenilaianKinerjaView({
                   )}
                   <button
                     type="submit"
-                    className="btn btn-sm bg-[#0173b6] hover:bg-[#05445e] text-white font-bold rounded-xl gap-2 active:scale-[0.98] transition-all shadow-xs flex-1 sm:flex-none"
+                    disabled={isSaving}
+                    className="btn btn-sm bg-[#0173b6] hover:bg-[#05445e] text-white font-bold rounded-xl gap-2 active:scale-[0.98] transition-all shadow-xs flex-1 sm:flex-none disabled:opacity-60"
                   >
-                    <span>Simpan &amp; Kirim Evaluasi</span>
-                    <ArrowRight size={14} />
+                    {isSaving ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin" />
+                        <span>Menyimpan Evaluasi...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Simpan &amp; Kirim Evaluasi</span>
+                        <ArrowRight size={14} />
+                      </>
+                    )}
                   </button>
                 </div>
               )}
