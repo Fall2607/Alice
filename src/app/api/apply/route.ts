@@ -190,23 +190,30 @@ export async function POST(req: NextRequest) {
                 transkrip_url = COALESCE(NULLIF($6, ''), transkrip_url),
                 kartu_keluarga_url = COALESCE(NULLIF($7, ''), kartu_keluarga_url),
                 str_url = COALESCE(NULLIF($8, ''), str_url),
-                paklaring_url = COALESCE(NULLIF($9, ''), paklaring_url)
+                paklaring_url = COALESCE(NULLIF($9, ''), paklaring_url),
+                btcls_url = COALESCE(NULLIF($10, ''), btcls_url),
+                hiperkes_url = COALESCE(NULLIF($11, ''), hiperkes_url),
+                acls_url = COALESCE(NULLIF($12, ''), acls_url),
+                atls_url = COALESCE(NULLIF($13, ''), atls_url)
              WHERE candidate_id = $1`,
         [
           candidateId, docMap.cv || "", docMap.photo || "", docMap.ktp || "",
           docMap.ijazah || "", docMap.transkrip || "", docMap.kk || "",
-          docMap.str || "", docMap.paklaring || ""
+          docMap.str || "", docMap.paklaring || "",
+          docMap.btcls || "", docMap.hiperkes || "", docMap.acls || "", docMap.atls || ""
         ]
       );
     } else {
       await client.query(
         `INSERT INTO candidate_documents (
-            candidate_id, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            candidate_id, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url,
+            btcls_url, hiperkes_url, acls_url, atls_url
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           candidateId, docMap.cv || null, docMap.photo || null, docMap.ktp || null,
           docMap.ijazah || null, docMap.transkrip || null, docMap.kk || null,
           docMap.str || null, docMap.paklaring || null,
+          docMap.btcls || null, docMap.hiperkes || null, docMap.acls || null, docMap.atls || null,
         ],
       );
     }

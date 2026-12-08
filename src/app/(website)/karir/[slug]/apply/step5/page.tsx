@@ -6,7 +6,7 @@ import { useRouter, useParams } from "next/navigation";
 import { 
   FileText, Upload, Trash2, ArrowRight, ArrowLeft, 
   CheckCircle, AlertCircle, File, Image as ImageIcon, FileBadge, 
-  Briefcase, Plus, Paperclip
+  Briefcase, Plus, Paperclip, Award
 } from "lucide-react";
 import { useApply } from "../ApplyContext";
 
@@ -54,6 +54,10 @@ export default function Step5Page() {
     { key: "paklaring", label: "Paklaring (Surat Pengalaman)", desc: "Jika ada pengalaman kerja", icon: Briefcase }, 
     { key: "kk", label: "Kartu Keluarga", desc: "Scan KK terbaru", icon: FileText },
     { key: "str", label: "STR (Tenaga Medis)", desc: "Jika ada / Wajib bagi Medis", icon: FileBadge },
+    { key: "btcls", label: "Sertifikat BTCLS", desc: "Jika ada (untuk Perawat)", icon: Award },
+    { key: "hiperkes", label: "Sertifikat Hiperkes", desc: "Jika ada (untuk Perawat & Dokter)", icon: Award },
+    { key: "acls", label: "Sertifikat ACLS", desc: "Jika ada (untuk Dokter)", icon: Award },
+    { key: "atls", label: "Sertifikat ATLS", desc: "Jika ada (untuk Dokter)", icon: Award },
   ];
 
   const handleFileChange = (k: keyof typeof state.documents, f?: FileList | null) => {

@@ -126,6 +126,10 @@ export async function POST(req: NextRequest) {
             kk: !!docsRes.rows[0]?.kartu_keluarga_url,
             str: !!docsRes.rows[0]?.str_url,
             paklaring: !!docsRes.rows[0]?.paklaring_url,
+            btcls: !!docsRes.rows[0]?.btcls_url,
+            hiperkes: !!docsRes.rows[0]?.hiperkes_url,
+            acls: !!docsRes.rows[0]?.acls_url,
+            atls: !!docsRes.rows[0]?.atls_url,
         }
     };
 

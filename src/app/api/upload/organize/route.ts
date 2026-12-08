@@ -53,7 +53,8 @@ export async function POST() {
 
     // 2. Kumpulkan semua file milik Pelamar (Candidates) dari database
     const candDocsRes = await client.query(`
-      SELECT cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url
+      SELECT cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url,
+             btcls_url, hiperkes_url, acls_url, atls_url
       FROM candidate_documents
     `).catch(() => ({ rows: [] as Record<string, unknown>[] }));
 
@@ -123,6 +124,10 @@ export async function POST() {
       "kartu_keluarga_url",
       "str_url",
       "paklaring_url",
+      "btcls_url",
+      "hiperkes_url",
+      "acls_url",
+      "atls_url",
     ];
 
     for (const col of docCols) {

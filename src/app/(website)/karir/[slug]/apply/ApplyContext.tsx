@@ -37,7 +37,18 @@ export type ExperienceItem = {
 
 // Tipe Dokumen Utama
 export type Documents = Record<
-  "cv" | "photo" | "ktp" | "ijazah" | "kk" | "str" | "transkrip" | "paklaring",
+  | "cv"
+  | "photo"
+  | "ktp"
+  | "ijazah"
+  | "kk"
+  | "str"
+  | "transkrip"
+  | "paklaring"
+  | "btcls"
+  | "hiperkes"
+  | "acls"
+  | "atls",
   File | null
 >;
 
@@ -99,7 +110,18 @@ type ApplyContextType = {
 };
 
 const defaultDocuments: Documents = {
-  cv: null, photo: null, ktp: null, ijazah: null, kk: null, str: null, transkrip: null, paklaring: null
+  cv: null,
+  photo: null,
+  ktp: null,
+  ijazah: null,
+  kk: null,
+  str: null,
+  transkrip: null,
+  paklaring: null,
+  btcls: null,
+  hiperkes: null,
+  acls: null,
+  atls: null,
 };
 
 const makeId = (p = "") => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${p}`;
