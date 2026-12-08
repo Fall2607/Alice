@@ -54,6 +54,8 @@ interface ScheduleItem {
 
 interface AbsensiDashboardStats {
   totalKaryawan: number;
+  totalPria?: number;
+  totalWanita?: number;
   hadirHariIni: number;
   tepatWaktuHariIni?: number;
   terlambatHariIni: number;
@@ -856,22 +858,41 @@ export default function DashboardAdminPage() {
         /* 4 KPI RIBBON UNTUK HC/ADMIN & LEADER */
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* KPI 1: Total Karyawan */}
-          <div className="dash-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {isHCAdmin ? "Total Pegawai RS" : "Anggota Tim Bawahan"}
-              </p>
-              <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
-                {isLoadingStats ? (
-                  <span className="inline-block w-12 h-6 bg-slate-100 rounded-md animate-pulse"></span>
-                ) : (
-                  stats.totalKaryawan
-                )}{" "}
-                <span className="text-xs font-semibold text-slate-400 font-sans">Orang</span>
-              </p>
+          <div className="dash-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {isHCAdmin ? "Total Pegawai RS" : "Anggota Tim Bawahan"}
+                </p>
+                <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
+                  {isLoadingStats ? (
+                    <span className="inline-block w-12 h-6 bg-slate-100 rounded-md animate-pulse"></span>
+                  ) : (
+                    stats.totalKaryawan
+                  )}{" "}
+                  <span className="text-xs font-semibold text-slate-400 font-sans">Orang</span>
+                </p>
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
+                <Users size={22} />
+              </div>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold">
-              <Users size={22} />
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                <span className="text-slate-500 font-medium">Pria</span>
+                <span className="font-bold text-slate-800 font-mono tabular-nums">
+                  {isLoadingStats ? "-" : (stats.totalPria ?? 0)}
+                </span>
+              </div>
+              <div className="h-3 w-px bg-slate-200" />
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+                <span className="text-slate-500 font-medium">Wanita</span>
+                <span className="font-bold text-slate-800 font-mono tabular-nums">
+                  {isLoadingStats ? "-" : (stats.totalWanita ?? 0)}
+                </span>
+              </div>
             </div>
           </div>
 

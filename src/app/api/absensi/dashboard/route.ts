@@ -87,6 +87,8 @@ export async function GET(request: NextRequest) {
     if (totalKaryawan === 0) {
       return NextResponse.json({
         totalKaryawan: 0,
+        totalPria: 0,
+        totalWanita: 0,
         hadirHariIni: 0,
         tepatWaktuHariIni: 0,
         terlambatHariIni: 0,
@@ -173,8 +175,26 @@ export async function GET(request: NextRequest) {
 
     const totalTepatWaktuCutOff = Math.max(0, summary.totalHadir - summary.totalTelat);
 
+    const karyawanIds = karyawanData.map((k) => k.id);
+    let totalPria = 0;
+    let totalWanita = 0;
+    if (karyawanIds.length > 0) {
+      const genderRes = await pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE LOWER(TRIM(jenis_kelamin)) IN ('laki-laki', 'pria', 'l')) AS pria,
+           COUNT(*) FILTER (WHERE LOWER(TRIM(jenis_kelamin)) IN ('perempuan', 'wanita', 'p')) AS wanita
+         FROM karyawan
+         WHERE id = ANY($1::uuid[])`,
+        [karyawanIds]
+      );
+      totalPria = Number(genderRes.rows[0]?.pria || 0);
+      totalWanita = Number(genderRes.rows[0]?.wanita || 0);
+    }
+
     return NextResponse.json({
       totalKaryawan,
+      totalPria,
+      totalWanita,
       hadirHariIni,
       tepatWaktuHariIni,
       terlambatHariIni,
