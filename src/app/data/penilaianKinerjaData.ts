@@ -36,11 +36,19 @@ export interface KaryawanKontrakItem {
     level: string;
   };
 
-  // Status evaluasi magic link
-  statusPenilaian: "BELUM_DIKIRIM" | "MENUNGGU_PENILAIAN" | "SELESAI";
+  // Status evaluasi & pengiriman link
+  statusPenilaian: "BELUM_DINILAI" | "SELESAI";
+  statusKirimLink?: "BELUM_DIKIRIM" | "TERKIRIM";
+  evaluasiId?: string;
   magicLinkToken: string;
   tgl_kirim_link?: string;
   tgl_dinilai?: string;
+  dinilaiOlehNama?: string;
+  sumberPenilaian?: string;
+  isDitindaklanjuti?: boolean;
+  ditindaklanjutiAt?: string;
+  keputusanHrd?: string;
+  catatanHrd?: string;
 
   // Hasil penilaian jika sudah selesai
   hasil?: {
@@ -48,6 +56,12 @@ export interface KaryawanKontrakItem {
     indeksPrestasi: number;
     norma: number;
     kategoriNorma: "KURANG" | "CUKUP" | "BAIK" | "EXCELENT";
+    scores?: Record<string, number>;
+    kontrakTahun?: number;
+    kelebihan?: string;
+    kekurangan?: string;
+    pelatihan?: string;
+    catatanSaran?: string;
     rekomendasi: {
       tipe: "KONTRAK" | "TETAP" | "MUTASI" | "PROMOSI" | "DEMOSI" | "TIDAK_LANJUT";
       detail: string;

@@ -37,6 +37,9 @@ import {
   Calendar,
   FileText,
   Loader2,
+  Pencil,
+  Eye,
+  BadgeCheck,
 } from "lucide-react";
 
 type FormOption = { value: string; label: string };
@@ -52,9 +55,9 @@ const LEVEL_OPTIONS: FormOption[] = [
 
 const STATUS_OPTIONS: FormOption[] = [
   { value: "all", label: "Semua Status" },
-  { value: "BELUM_DIKIRIM", label: "Belum Dikirim" },
-  { value: "MENUNGGU_PENILAIAN", label: "Menunggu Penilaian" },
-  { value: "SELESAI", label: "Evaluasi Selesai" },
+  { value: "BELUM_DINILAI", label: "Belum Dilakukan Penilaian" },
+  { value: "SELESAI", label: "Sudah Dinilai" },
+  { value: "DITINDAKLANJUTI", label: "Sudah Ditindaklanjuti HC" },
 ];
 
 const URGENCY_OPTIONS: FormOption[] = [
@@ -87,6 +90,16 @@ function formatSisaHariText(sisaHari: number): string {
   if (sisaHari < 0) return `lewat ${Math.abs(sisaHari)} hari`;
   if (sisaHari === 0) return "habis hari ini";
   return `${sisaHari} hari lagi`;
+}
+
+function addYearsToDateStr(dateStr: string, years: number): string {
+  const parsed = parseLocalDate(dateStr) || new Date();
+  const next = new Date(parsed);
+  next.setFullYear(next.getFullYear() + years);
+  const y = next.getFullYear();
+  const m = String(next.getMonth() + 1).padStart(2, "0");
+  const d = String(next.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function isHCOrAdminRole(role?: string | null): boolean {
@@ -124,6 +137,14 @@ export default function KontrakPegawaiPage() {
 
   const [activeKaryawanForm, setActiveKaryawanForm] =
     useState<KaryawanKontrakItem | null>(null);
+  const [isFormReadOnly, setIsFormReadOnly] = useState(false);
+  const [isSavingForm, setIsSavingForm] = useState(false);
+
+  const [currentUserInfo, setCurrentUserInfo] = useState<{
+    isHCAdmin: boolean;
+    karyawanId: string;
+    name: string;
+  }>({ isHCAdmin: false, karyawanId: "", name: "" });
 
   const [blastModalData, setBlastModalData] = useState<{
     readonly items: readonly KaryawanKontrakItem[];
@@ -132,75 +153,76 @@ export default function KontrakPegawaiPage() {
     items: [],
     isOpen: false,
   });
+  const [isSendingBlast, setIsSendingBlast] = useState(false);
+
+  const [tindakLanjutTarget, setTindakLanjutTarget] =
+    useState<KaryawanKontrakItem | null>(null);
+  const [tindakLanjutKeputusan, setTindakLanjutKeputusan] = useState<
+    "PERPANJANG_KONTRAK" | "ANGKAT_TETAP" | "TIDAK_LANJUT"
+  >("PERPANJANG_KONTRAK");
+  const [tindakLanjutDurasi, setTindakLanjutDurasi] = useState<number>(1);
+  const [tindakLanjutTanggalBaru, setTindakLanjutTanggalBaru] = useState<string>("");
+  const [tindakLanjutCatatan, setTindakLanjutCatatan] = useState<string>("");
+  const [isSubmittingTindakLanjut, setIsSubmittingTindakLanjut] = useState(false);
 
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let isCancelled = false;
-
-    const fetchKontrakData = async () => {
-      setIsLoading(true);
-      setLoadError(null);
+  const loadKontrakList = async (showSpinner = true) => {
+    if (showSpinner) setIsLoading(true);
+    setLoadError(null);
+    try {
+      let isHCAdmin = false;
+      let karyawanId = "";
+      let userName = "";
       try {
-        let isHCAdmin = false;
-        let karyawanId = "";
-        try {
-          const userStr = localStorage.getItem("user");
-          if (userStr) {
-            const parsedUser = JSON.parse(userStr) as {
-              role?: string;
-              karyawan_id?: string;
-            };
-            isHCAdmin = isHCOrAdminRole(parsedUser?.role);
-            karyawanId = parsedUser?.karyawan_id || "";
-          }
-        } catch {
-          isHCAdmin = false;
-          karyawanId = "";
+        const userStr = localStorage.getItem("user");
+        if (userStr) {
+          const parsedUser = JSON.parse(userStr) as {
+            role?: string;
+            karyawan_id?: string;
+            name?: string;
+          };
+          isHCAdmin = isHCOrAdminRole(parsedUser?.role);
+          karyawanId = parsedUser?.karyawan_id || "";
+          userName = parsedUser?.name || "";
         }
-
-        if (!isHCAdmin && !karyawanId) {
-          if (!isCancelled) {
-            setKaryawanList([]);
-            setIsLoading(false);
-          }
-          return;
-        }
-
-        const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
-        const url = isHCAdmin
-          ? `${apiBase}/karyawan/kontrak`
-          : `${apiBase}/karyawan/kontrak?superior_id=${encodeURIComponent(karyawanId)}`;
-
-        const res = await fetch(url, {
-          cache: "no-store",
-        });
-        const payload = await res.json();
-        if (!res.ok) {
-          throw new Error(payload?.message || "Gagal memuat data kontrak pegawai.");
-        }
-        if (!isCancelled) {
-          setKaryawanList(Array.isArray(payload) ? payload : []);
-        }
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Gagal memuat data kontrak pegawai.";
-        if (!isCancelled) {
-          setLoadError(msg);
-          showErrorToast(msg);
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsLoading(false);
-        }
+      } catch {
+        isHCAdmin = false;
+        karyawanId = "";
+        userName = "";
       }
-    };
 
-    fetchKontrakData();
-    return () => {
-      isCancelled = true;
-    };
+      setCurrentUserInfo({ isHCAdmin, karyawanId, name: userName });
+
+      if (!isHCAdmin && !karyawanId) {
+        setKaryawanList([]);
+        return;
+      }
+
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+      const url = isHCAdmin
+        ? `${apiBase}/karyawan/kontrak`
+        : `${apiBase}/karyawan/kontrak?superior_id=${encodeURIComponent(karyawanId)}`;
+
+      const res = await fetch(url, { cache: "no-store" });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.message || "Gagal memuat data kontrak pegawai.");
+      }
+      setKaryawanList(Array.isArray(payload) ? payload : []);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal memuat data kontrak pegawai.";
+      setLoadError(msg);
+      showErrorToast(msg);
+    } finally {
+      if (showSpinner) setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadKontrakList(true);
   }, []);
 
   // GSAP: Animasi entrance halus saat halaman pertama kali dimuat
@@ -255,19 +277,15 @@ export default function KontrakPegawaiPage() {
     const total = karyawanList.length;
     const expiredCount = karyawanList.filter((k) => k.sisa_hari < 0).length;
     const waitingCount = karyawanList.filter(
-      (k) => k.statusPenilaian === "MENUNGGU_PENILAIAN"
+      (k) => k.statusPenilaian === "BELUM_DINILAI"
     ).length;
     const doneCount = karyawanList.filter((k) => k.statusPenilaian === "SELESAI").length;
-    const unassignedCount = karyawanList.filter(
-      (k) => k.statusPenilaian === "BELUM_DIKIRIM"
-    ).length;
 
     return {
       total,
       expiredCount,
       waitingCount,
       doneCount,
-      unassignedCount,
     };
   }, [karyawanList]);
 
@@ -290,12 +308,12 @@ export default function KontrakPegawaiPage() {
           return false;
         }
 
-        if (
-          selectedStatus &&
-          selectedStatus.value !== "all" &&
-          k.statusPenilaian !== selectedStatus.value
-        ) {
-          return false;
+        if (selectedStatus && selectedStatus.value !== "all") {
+          if (selectedStatus.value === "DITINDAKLANJUTI") {
+            if (!k.isDitindaklanjuti) return false;
+          } else if (k.statusPenilaian !== selectedStatus.value) {
+            return false;
+          }
         }
 
         if (selectedUrgency && selectedUrgency.value === "EXPIRED" && k.sisa_hari >= 0) {
@@ -369,62 +387,150 @@ export default function KontrakPegawaiPage() {
     });
   };
 
-  const handleExecuteBlast = () => {
+  const handleExecuteBlast = async () => {
     const idsToUpdate = blastModalData.items.map((k) => k.id);
-    const nowIso = new Date().toISOString();
+    if (idsToUpdate.length === 0) return;
 
-    setKaryawanList((prev) =>
-      prev.map((k) => {
-        if (idsToUpdate.includes(k.id)) {
-          return {
-            ...k,
-            statusPenilaian: "MENUNGGU_PENILAIAN",
-            tgl_kirim_link: nowIso,
-          };
-        }
-        return k;
-      })
-    );
+    setIsSendingBlast(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+      const res = await fetch(`${apiBase}/karyawan/kontrak/blast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ karyawan_ids: idsToUpdate }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.message || "Gagal memperbarui status kirim link.");
+      }
 
-    showSuccessToast(
-      `Magic link berhasil dikirimkan ke ${blastModalData.items.length} pimpinan penilai.`
-    );
-    setBlastModalData({ items: [], isOpen: false });
-    setSelectedIds([]);
+      showSuccessToast(
+        `Magic link berhasil dikirimkan & dicatat untuk ${blastModalData.items.length} pimpinan penilai.`
+      );
+      setBlastModalData({ items: [], isOpen: false });
+      setSelectedIds([]);
+      await loadKontrakList(false);
+    } catch (err) {
+      showErrorToast(
+        err instanceof Error ? err.message : "Gagal mengirim tautan evaluasi."
+      );
+    } finally {
+      setIsSendingBlast(false);
+    }
   };
 
-  const handleSaveForm = (resultData: FormAssessmentData) => {
+  const handleSaveForm = async (resultData: FormAssessmentData) => {
     if (!activeKaryawanForm) return;
 
-    setKaryawanList((prev) =>
-      prev.map((k) => {
-        if (k.id === activeKaryawanForm.id) {
-          return {
-            ...k,
-            statusPenilaian: "SELESAI",
-            tgl_dinilai: new Date().toISOString(),
-            hasil: {
-              totalSkor: resultData.totalSkor,
-              indeksPrestasi: resultData.indeksPrestasi,
-              norma: resultData.norma,
-              kategoriNorma: resultData.kategoriNorma,
-              rekomendasi: {
-                tipe: resultData.rekomendasiUtama,
-                detail:
-                  resultData.catatanSaran ||
-                  "Penilaian kinerja telah diverifikasi resmi oleh pimpinan.",
-              },
-            },
-          };
-        }
-        return k;
-      })
-    );
+    setIsSavingForm(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+      const res = await fetch(`${apiBase}/karyawan/kontrak/evaluasi`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          karyawan_id: activeKaryawanForm.id,
+          scores: resultData.scores,
+          totalSkor: resultData.totalSkor,
+          indeksPrestasi: resultData.indeksPrestasi,
+          norma: resultData.norma,
+          kategoriNorma: resultData.kategoriNorma,
+          rekomendasiUtama: resultData.rekomendasiUtama,
+          kontrakTahun: resultData.kontrakTahun,
+          kelebihan: resultData.kelebihan,
+          kekurangan: resultData.kekurangan,
+          pelatihan: resultData.pelatihan,
+          catatanSaran: resultData.catatanSaran,
+          sumberPenilaian: "DASHBOARD",
+          dinilaiOlehId: currentUserInfo.karyawanId || null,
+          dinilaiOlehNama:
+            currentUserInfo.name || activeKaryawanForm.penilai.nama,
+          isHCAdmin: currentUserInfo.isHCAdmin,
+        }),
+      });
 
-    showSuccessToast(
-      `Hasil penilaian kinerja ${activeKaryawanForm.nama_lengkap} berhasil disimpan.`
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.message || "Gagal menyimpan evaluasi kinerja.");
+      }
+
+      showSuccessToast(
+        `Hasil penilaian kinerja ${activeKaryawanForm.nama_lengkap} berhasil disimpan permanen.`
+      );
+      setActiveKaryawanForm(null);
+      setIsFormReadOnly(false);
+      await loadKontrakList(false);
+    } catch (err) {
+      showErrorToast(
+        err instanceof Error ? err.message : "Gagal menyimpan evaluasi kinerja."
+      );
+    } finally {
+      setIsSavingForm(false);
+    }
+  };
+
+  const handleOpenTindakLanjut = (employee: KaryawanKontrakItem) => {
+    const recTipe = employee.hasil?.rekomendasi?.tipe;
+    const defaultKeputusan =
+      recTipe === "TETAP"
+        ? "ANGKAT_TETAP"
+        : recTipe === "TIDAK_LANJUT"
+        ? "TIDAK_LANJUT"
+        : "PERPANJANG_KONTRAK";
+    const defaultDurasi = employee.hasil?.kontrakTahun || 1;
+    setTindakLanjutTarget(employee);
+    setTindakLanjutKeputusan(defaultKeputusan);
+    setTindakLanjutDurasi(defaultDurasi);
+    setTindakLanjutTanggalBaru(
+      addYearsToDateStr(employee.tgl_selesai_kontrak, defaultDurasi)
     );
-    setActiveKaryawanForm(null);
+    setTindakLanjutCatatan(employee.hasil?.catatanSaran || "");
+  };
+
+  const handleExecuteTindakLanjut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tindakLanjutTarget) return;
+
+    setIsSubmittingTindakLanjut(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+      const res = await fetch(`${apiBase}/karyawan/kontrak/tindak-lanjut`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          karyawan_id: tindakLanjutTarget.id,
+          evaluasi_id: tindakLanjutTarget.evaluasiId,
+          jenis_keputusan: tindakLanjutKeputusan,
+          tanggal_kontrak_baru:
+            tindakLanjutKeputusan === "PERPANJANG_KONTRAK"
+              ? tindakLanjutTanggalBaru
+              : null,
+          durasi_tahun:
+            tindakLanjutKeputusan === "PERPANJANG_KONTRAK"
+              ? tindakLanjutDurasi
+              : undefined,
+          catatan: tindakLanjutCatatan,
+          diproses_oleh_id: currentUserInfo.karyawanId || null,
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.message || "Gagal memproses tindak lanjut kontrak.");
+      }
+
+      showSuccessToast(
+        payload?.message || "Keputusan tindak lanjut kontrak berhasil diterapkan."
+      );
+      setTindakLanjutTarget(null);
+      await loadKontrakList(false);
+    } catch (err) {
+      showErrorToast(
+        err instanceof Error ? err.message : "Gagal memproses tindak lanjut kontrak."
+      );
+    } finally {
+      setIsSubmittingTindakLanjut(false);
+    }
   };
 
   const hasActiveFilters = Boolean(
@@ -509,11 +615,11 @@ export default function KontrakPegawaiPage() {
 
         <div className="kontrak-kpi-card bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500">Menunggu Penilaian</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500">Belum Dinilai</p>
             <p className="text-xl font-black text-amber-600 font-mono tabular-nums mt-0.5">
               {stats.waitingCount} <span className="text-xs font-semibold text-amber-400 font-sans">Pegawai</span>
             </p>
-            <p className="text-[10px] text-amber-700 font-medium mt-0.5">Link evaluasi telah dikirim</p>
+            <p className="text-[10px] text-amber-700 font-medium mt-0.5">Siap dinilai penilai/HC</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
             <Clock size={20} />
@@ -805,31 +911,97 @@ export default function KontrakPegawaiPage() {
                             <span className="text-[10px] text-slate-500 font-medium font-mono tabular-nums">
                               Rekomendasi: <strong>{employee.hasil.rekomendasi.tipe}</strong>
                             </span>
+                            {employee.isDitindaklanjuti ? (
+                              <span className="badge badge-xs bg-emerald-100 text-emerald-800 border-0 font-bold text-[9px] gap-1">
+                                <BadgeCheck size={10} />
+                                Ditindaklanjuti ({employee.keputusanHrd})
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-amber-700 font-semibold">
+                                Menunggu Tindak Lanjut HC
+                              </span>
+                            )}
                           </div>
-                        ) : employee.statusPenilaian === "MENUNGGU_PENILAIAN" ? (
-                          <span className="badge badge-warning badge-sm text-slate-900 font-bold gap-1 shadow-2xs">
-                            <Clock size={12} className="animate-spin" />
-                            Menunggu Penilaian
-                          </span>
                         ) : (
-                          <span className="badge badge-ghost badge-sm text-slate-500 font-bold">
-                            Belum Dikirim
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <span className="badge badge-warning badge-sm text-slate-900 font-bold gap-1 shadow-2xs">
+                              <Clock size={12} />
+                              Belum Dinilai
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                employee.statusKirimLink === "TERKIRIM"
+                                  ? "text-emerald-600"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              {employee.statusKirimLink === "TERKIRIM"
+                                ? "Link sudah dikirim"
+                                : "Link belum dikirim"}
+                            </span>
+                          </div>
                         )}
                       </td>
 
                       {/* Aksi */}
                       <td className="px-6 py-4 text-center">
-                        <div className="inline-flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setActiveKaryawanForm(employee)}
-                            className="btn btn-primary btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
-                            title="Buka Form Penilaian Kinerja"
-                          >
-                            <FileSignature size={13} />
-                            <span>Form Nilai</span>
-                          </button>
+                        <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                          {employee.statusPenilaian === "SELESAI" ? (
+                            !employee.isDitindaklanjuti || currentUserInfo.isHCAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsFormReadOnly(false);
+                                  setActiveKaryawanForm(employee);
+                                }}
+                                className="btn btn-outline border-slate-300 hover:border-[#0173b6] hover:bg-[#0173b6] hover:text-white text-slate-700 btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
+                                title="Edit Hasil Penilaian Kinerja"
+                              >
+                                <Pencil size={12} />
+                                <span>Edit Nilai</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsFormReadOnly(true);
+                                  setActiveKaryawanForm(employee);
+                                }}
+                                className="btn btn-ghost btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg text-slate-600"
+                                title="Lihat Hasil Penilaian Kinerja"
+                              >
+                                <Eye size={13} />
+                                <span>Lihat Nilai</span>
+                              </button>
+                            )
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsFormReadOnly(false);
+                                setActiveKaryawanForm(employee);
+                              }}
+                              className="btn btn-primary btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
+                              title="Buka Form Penilaian Kinerja"
+                            >
+                              <FileSignature size={13} />
+                              <span>Form Nilai</span>
+                            </button>
+                          )}
+
+                          {currentUserInfo.isHCAdmin &&
+                            employee.statusPenilaian === "SELESAI" &&
+                            !employee.isDitindaklanjuti && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenTindakLanjut(employee)}
+                                className="btn btn-xs bg-emerald-600 hover:bg-emerald-700 text-white border-0 gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
+                                title="Tindak Lanjuti & Perpanjang Kontrak"
+                              >
+                                <BadgeCheck size={13} />
+                                <span>Tindak Lanjut</span>
+                              </button>
+                            )}
 
                           <div className="tooltip tooltip-top" data-tip="Kirim Link ke Penilai">
                             <button
@@ -979,11 +1151,16 @@ export default function KontrakPegawaiPage() {
               </button>
               <button
                 type="button"
+                disabled={isSendingBlast}
                 onClick={handleExecuteBlast}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary-dark text-white text-xs font-bold rounded-xl shadow-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary-dark text-white text-xs font-bold rounded-xl shadow-xs transition-colors disabled:opacity-60"
               >
-                <Send size={14} />
-                <span>Kirimkan Sekarang</span>
+                {isSendingBlast ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Send size={14} />
+                )}
+                <span>{isSendingBlast ? "Mengirim..." : "Kirimkan Sekarang"}</span>
               </button>
             </div>
           </div>
@@ -1022,11 +1199,218 @@ export default function KontrakPegawaiPage() {
             {/* Modal Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50">
               <FormPenilaianKinerjaView
+                key={`${activeKaryawanForm.id}-${isFormReadOnly ? "ro" : "rw"}`}
                 karyawan={activeKaryawanForm}
+                readOnly={isFormReadOnly}
+                isSaving={isSavingForm}
                 onSave={handleSaveForm}
-                onCancel={() => setActiveKaryawanForm(null)}
+                onCancel={() => {
+                  setActiveKaryawanForm(null);
+                  setIsFormReadOnly(false);
+                }}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL TINDAK LANJUT KONTRAK (HC / ADMIN) ================= */}
+      {tindakLanjutTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#05445e] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <BadgeCheck size={18} className="text-emerald-400" />
+                <div>
+                  <h3 className="font-bold text-sm">Tindak Lanjut Keputusan Kontrak</h3>
+                  <p className="text-[11px] text-slate-300">
+                    {tindakLanjutTarget.nama_lengkap} (NIP: {tindakLanjutTarget.nip})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTindakLanjutTarget(null)}
+                className="text-slate-300 hover:text-white p-1"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleExecuteTindakLanjut} className="p-5 space-y-4 text-xs">
+              {tindakLanjutTarget.hasil && (
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0173b6]">
+                      Rekomendasi Penilai ({tindakLanjutTarget.penilai.nama})
+                    </p>
+                    <p className="font-bold text-slate-800 mt-0.5">
+                      {tindakLanjutTarget.hasil.rekomendasi.detail}
+                    </p>
+                  </div>
+                  <span className="badge badge-sm bg-[#0173b6] text-white border-0 font-mono font-bold">
+                    Norma {tindakLanjutTarget.hasil.norma.toFixed(2)}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Keputusan Final HC / HRD
+                </label>
+                <div className="grid grid-cols-1 gap-2">
+                  <label
+                    className={`p-3 rounded-xl border cursor-pointer flex items-center gap-2.5 transition-all ${
+                      tindakLanjutKeputusan === "PERPANJANG_KONTRAK"
+                        ? "border-[#0173b6] bg-blue-50/50"
+                        : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="keputusan_hrd"
+                      checked={tindakLanjutKeputusan === "PERPANJANG_KONTRAK"}
+                      onChange={() => setTindakLanjutKeputusan("PERPANJANG_KONTRAK")}
+                      className="radio radio-primary radio-xs"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-800 block">
+                        Perpanjang Kontrak Kerja (PKWT)
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Tanggal berakhir kontrak diperbarui otomatis di data pegawai
+                      </span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`p-3 rounded-xl border cursor-pointer flex items-center gap-2.5 transition-all ${
+                      tindakLanjutKeputusan === "ANGKAT_TETAP"
+                        ? "border-emerald-600 bg-emerald-50/50"
+                        : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="keputusan_hrd"
+                      checked={tindakLanjutKeputusan === "ANGKAT_TETAP"}
+                      onChange={() => setTindakLanjutKeputusan("ANGKAT_TETAP")}
+                      className="radio radio-success radio-xs"
+                    />
+                    <div>
+                      <span className="font-bold text-emerald-800 block">
+                        Angkat Menjadi Pegawai Tetap (PKWTT)
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Status kepegawaian diubah ke Tetap &amp; batas kontrak dihapus
+                      </span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`p-3 rounded-xl border cursor-pointer flex items-center gap-2.5 transition-all ${
+                      tindakLanjutKeputusan === "TIDAK_LANJUT"
+                        ? "border-rose-600 bg-rose-50/50"
+                        : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="keputusan_hrd"
+                      checked={tindakLanjutKeputusan === "TIDAK_LANJUT"}
+                      onChange={() => setTindakLanjutKeputusan("TIDAK_LANJUT")}
+                      className="radio radio-error radio-xs"
+                    />
+                    <div>
+                      <span className="font-bold text-rose-700 block">
+                        Kontrak Tidak Dilanjutkan (Nonaktif)
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Pegawai dinonaktifkan per tanggal habis kontrak
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {tindakLanjutKeputusan === "PERPANJANG_KONTRAK" && (
+                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                      Durasi Perpanjangan (Tahun)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={tindakLanjutDurasi}
+                      onChange={(e) => {
+                        const yrs = Math.max(1, Number(e.target.value) || 1);
+                        setTindakLanjutDurasi(yrs);
+                        setTindakLanjutTanggalBaru(
+                          addYearsToDateStr(
+                            tindakLanjutTarget.tgl_selesai_kontrak,
+                            yrs
+                          )
+                        );
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono font-bold text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                      Tanggal Habis Kontrak Baru
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={tindakLanjutTanggalBaru}
+                      onChange={(e) => setTindakLanjutTanggalBaru(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono font-bold text-slate-800"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Catatan Keputusan HC
+                </label>
+                <textarea
+                  rows={2}
+                  value={tindakLanjutCatatan}
+                  onChange={(e) => setTindakLanjutCatatan(e.target.value)}
+                  placeholder="Contoh: Diperpanjang 1 tahun berdasarkan hasil evaluasi kinerja baik..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#0173b6] outline-none text-slate-800"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setTindakLanjutTarget(null)}
+                  className="btn btn-sm btn-ghost text-slate-600 rounded-xl"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingTindakLanjut}
+                  className="btn btn-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl border-0 gap-1.5"
+                >
+                  {isSubmittingTindakLanjut ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <BadgeCheck size={14} />
+                  )}
+                  <span>
+                    {isSubmittingTindakLanjut
+                      ? "Memproses..."
+                      : "Terapkan Keputusan"}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
