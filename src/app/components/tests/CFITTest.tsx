@@ -39,7 +39,15 @@ interface CFITProps {
   setAnswers: (val: Record<string, any>) => void;
   onNext?: () => void;
   onBack?: () => void;
+  draftStorageKey?: string;
 }
+
+const CFIT_SUBTEST_DURATIONS: Record<1 | 2 | 3 | 4, number> = {
+  1: 180,
+  2: 240,
+  3: 180,
+  4: 150,
+};
 
 export default function CFITTestContent({
   initialSubtest = 1,
@@ -47,6 +55,7 @@ export default function CFITTestContent({
   setAnswers,
   onNext,
   onBack,
+  draftStorageKey,
 }: CFITProps) {
   const [activeSubtest, setActiveSubtest] = useState<1 | 2 | 3 | 4>(
     initialSubtest === 4 ? 4 : initialSubtest === 3 ? 3 : initialSubtest === 2 ? 2 : 1
@@ -110,6 +119,8 @@ export default function CFITTestContent({
   const [timeUpSubtest, setTimeUpSubtest] = useState<1 | 2 | 3 | 4 | null>(null);
   const [timeUpAutoRedirect, setTimeUpAutoRedirect] = useState(3);
   const timeUpHandledRef = useRef<Record<number, boolean>>({});
+  const subtestStartTimesRef = useRef<Partial<Record<1 | 2 | 3 | 4, number>>>({});
+  const hasHydratedDraftRef = useRef(false);
 
   // Cek apakah timer saat ini aktif (Hanya di mode TEST resmi, BUKAN mode tutorial/panduan)
   const isTimerActive =
@@ -117,6 +128,77 @@ export default function CFITTestContent({
     (activeSubtest === 2 && subtest2Mode === "test") ||
     (activeSubtest === 3 && subtest3Mode === "test") ||
     (activeSubtest === 4 && subtest4Mode === "test");
+
+  // Pulihkan posisi subtes & sisa waktu berbasis jam dinding jika browser sempat tertutup
+  useEffect(() => {
+    if (!draftStorageKey) {
+      hasHydratedDraftRef.current = true;
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.activeSubtest && [1, 2, 3, 4].includes(parsed.activeSubtest)) {
+          setActiveSubtest(parsed.activeSubtest);
+        }
+        if (typeof parsed.activeIdx === "number" && parsed.activeIdx >= 0) {
+          setActiveIdx(parsed.activeIdx);
+        }
+        if (parsed.subtest2Mode === "test" || parsed.subtest2Mode === "tutorial") {
+          setSubtest2Mode(parsed.subtest2Mode);
+        }
+        if (parsed.subtest3Mode === "test" || parsed.subtest3Mode === "tutorial") {
+          setSubtest3Mode(parsed.subtest3Mode);
+        }
+        if (parsed.subtest4Mode === "test" || parsed.subtest4Mode === "tutorial") {
+          setSubtest4Mode(parsed.subtest4Mode);
+        }
+        if (parsed.subtestStartTimes && typeof parsed.subtestStartTimes === "object") {
+          subtestStartTimesRef.current = parsed.subtestStartTimes;
+          const now = Date.now();
+          const restoredTimeLeft: Record<1 | 2 | 3 | 4, number> = { ...CFIT_SUBTEST_DURATIONS };
+          ([1, 2, 3, 4] as const).forEach((sub) => {
+            const startedAt = subtestStartTimesRef.current[sub];
+            if (typeof startedAt === "number") {
+              const elapsed = Math.floor((now - startedAt) / 1000);
+              restoredTimeLeft[sub] = Math.max(0, CFIT_SUBTEST_DURATIONS[sub] - elapsed);
+            }
+          });
+          setSubtestTimeLeft(restoredTimeLeft);
+        }
+      }
+    } catch {
+      // Abaikan jika JSON korup
+    } finally {
+      hasHydratedDraftRef.current = true;
+    }
+  }, [draftStorageKey]);
+
+  // Catat waktu mulai subtes & simpan progres CFIT ke localStorage
+  useEffect(() => {
+    if (!hasHydratedDraftRef.current) return;
+    if (isTimerActive && !subtestStartTimesRef.current[activeSubtest]) {
+      subtestStartTimesRef.current[activeSubtest] = Date.now();
+    }
+    if (!draftStorageKey) return;
+    try {
+      localStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          activeSubtest,
+          activeIdx,
+          subtest2Mode,
+          subtest3Mode,
+          subtest4Mode,
+          subtestStartTimes: subtestStartTimesRef.current,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Abaikan jika storage penuh
+    }
+  }, [draftStorageKey, activeSubtest, activeIdx, subtest2Mode, subtest3Mode, subtest4Mode, isTimerActive]);
 
   // Interval timer tersembunyi
   useEffect(() => {

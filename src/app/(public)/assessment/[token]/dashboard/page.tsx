@@ -53,6 +53,20 @@ interface PgBundleConfig {
   readonly questionCount: number;
 }
 
+interface AssessmentDraft {
+  activeTest: TestType;
+  activeStage: number;
+  cfitInitialSubtest: number;
+  answers: Record<string, any>;
+  essayAnswers: Record<string, string>;
+  pgAnswers: Record<string, PgOptionKey>;
+  startedAtMs: number;
+  totalSeconds: number;
+  essayStartedAt: string | null;
+  pgStartedAt: string | null;
+  updatedAtMs: number;
+}
+
 export default function AssessmentDashboard() {
   const params = useParams() as any;
   const router = useRouter();
@@ -100,6 +114,32 @@ export default function AssessmentDashboard() {
   const [pgTotalSeconds, setPgTotalSeconds] = useState(0);
   const [isSubmittingPg, setIsSubmittingPg] = useState(false);
   const [isFinalizing, setIsFinalizing] = useState(false);
+  const testStartedAtMsRef = React.useRef<number>(0);
+  const testTotalSecondsRef = React.useRef<number>(0);
+  const hasCheckedResumeRef = React.useRef<boolean>(false);
+
+  const draftKey = `assessment_draft_${token}`;
+  const cfitMetaKey = `assessment_cfit_meta_${token}`;
+  const sessionKey = `assessment_session_${token}`;
+
+  const clearDraftStorage = () => {
+    try {
+      localStorage.removeItem(draftKey);
+      localStorage.removeItem(cfitMetaKey);
+    } catch {
+      // Abaikan error storage
+    }
+  };
+
+  const readDraft = (): AssessmentDraft | null => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return null;
+      return JSON.parse(raw) as AssessmentDraft;
+    } catch {
+      return null;
+    }
+  };
 
   const checkStatus = async () => {
     let assessmentId = sessionStorage.getItem("assessment_id");
@@ -112,34 +152,111 @@ export default function AssessmentDashboard() {
         if (data.assessment_id) {
           sessionStorage.setItem("assessment_id", data.assessment_id);
         }
-        setCompletedTests({
+        const nextCompleted = {
           mbti: Boolean(data.completed?.mbti),
           disc: Boolean(data.completed?.disc),
           papi: Boolean(data.completed?.papi),
           cfit: Boolean(data.completed?.cfit),
           essay: Boolean(data.completed?.essay),
           pg: Boolean(data.completed?.pg),
-        });
+        };
+        setCompletedTests(nextCompleted);
         setEssayRequired(Boolean(data.essayRequired));
         setEssayConfig(data.essayConfig || null);
         setPgRequired(Boolean(data.pgRequired));
         setPgConfig(data.pgConfig || null);
+        return {
+          completed: nextCompleted,
+          essayRequired: Boolean(data.essayRequired),
+          pgRequired: Boolean(data.pgRequired),
+        };
       }
     } catch (err) {
       console.error("Gagal memeriksa status tes:", err);
     }
+    return null;
   };
 
   useEffect(() => {
     setMounted(true);
-    // Verifikasi keamanan rute
-    const verifiedToken = sessionStorage.getItem("verified_token");
-    if (verifiedToken !== token && token !== "ALICE-PREVIEW") {
-      router.replace(`/assessment/${token}`);
+    let isAuthorized = sessionStorage.getItem("verified_token") === token || token === "ALICE-PREVIEW";
+
+    if (!isAuthorized) {
+      try {
+        const savedSessionRaw = localStorage.getItem(sessionKey);
+        if (savedSessionRaw) {
+          const savedSession = JSON.parse(savedSessionRaw);
+          if (savedSession?.assessmentId) {
+            sessionStorage.setItem("verified_token", String(token));
+            sessionStorage.setItem("assessment_id", String(savedSession.assessmentId));
+            if (savedSession.candidateId) {
+              sessionStorage.setItem("candidate_id", String(savedSession.candidateId));
+            }
+            isAuthorized = true;
+          }
+        }
+      } catch {
+        // Abaikan jika JSON korup
+      }
     }
 
-    checkStatus();
+    if (!isAuthorized) {
+      router.replace(`/assessment/${token}`);
+      return;
+    }
+
+    const initDashboard = async () => {
+      const statusResult = await checkStatus();
+      if (hasCheckedResumeRef.current) return;
+      hasCheckedResumeRef.current = true;
+
+      const draft = readDraft();
+      if (!draft || !draft.activeTest) return;
+
+      const isAlreadyDone = statusResult?.completed?.[draft.activeTest];
+      if (isAlreadyDone) {
+        clearDraftStorage();
+        return;
+      }
+
+      if (draft.activeTest === "essay" && statusResult && !statusResult.essayRequired) {
+        clearDraftStorage();
+        return;
+      }
+      if (draft.activeTest === "pg" && statusResult && !statusResult.pgRequired) {
+        clearDraftStorage();
+        return;
+      }
+
+      await resumeFromDraft(draft);
+    };
+
+    initDashboard();
   }, [token, router]);
+
+  useEffect(() => {
+    const activeViews = ["mbti", "disc", "papi", "cfit", "essay", "pg"];
+    if (!activeViews.includes(view) || !currentTest) return;
+
+    try {
+      const payload: AssessmentDraft = {
+        activeTest: currentTest,
+        activeStage,
+        cfitInitialSubtest,
+        answers,
+        essayAnswers,
+        pgAnswers,
+        startedAtMs: testStartedAtMsRef.current || Date.now(),
+        totalSeconds: testTotalSecondsRef.current || 0,
+        essayStartedAt,
+        pgStartedAt,
+        updatedAtMs: Date.now(),
+      };
+      localStorage.setItem(draftKey, JSON.stringify(payload));
+    } catch {
+      // Abaikan jika storage penuh
+    }
+  }, [view, currentTest, activeStage, cfitInitialSubtest, answers, essayAnswers, pgAnswers, essayStartedAt, pgStartedAt, draftKey]);
 
   useEffect(() => {
     let timer: any;
@@ -157,7 +274,99 @@ export default function AssessmentDashboard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const resumeFromDraft = async (draft: AssessmentDraft) => {
+    const type = draft.activeTest;
+    const elapsed = Math.floor((Date.now() - (draft.startedAtMs || Date.now())) / 1000);
+    const remaining = Math.max(0, (draft.totalSeconds || 0) - elapsed);
+
+    testStartedAtMsRef.current = draft.startedAtMs || Date.now();
+    testTotalSecondsRef.current = draft.totalSeconds || 0;
+
+    if (type === "pg") {
+      try {
+        const assessmentId = sessionStorage.getItem("assessment_id");
+        const query = assessmentId
+          ? `assessment_id=${encodeURIComponent(assessmentId)}`
+          : `token=${encodeURIComponent(token)}`;
+        const res = await fetch(`/api/assessment/pg?${query}`);
+        const data = await res.json();
+        if (!res.ok || !data.pgRequired) {
+          clearDraftStorage();
+          return;
+        }
+        const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 120);
+        const totalSecs = draft.totalSeconds || durationMinutes * 60;
+        testTotalSecondsRef.current = totalSecs;
+        setPgQuestions(Array.isArray(data.questions) ? data.questions : []);
+        setPgAnswers(draft.pgAnswers || {});
+        setPgStartedAt(draft.pgStartedAt || new Date(testStartedAtMsRef.current).toISOString());
+        setPgTotalSeconds(totalSecs);
+        setCurrentTest("pg");
+        setView("pg");
+        setGlobalTimeLeft(remaining);
+        setIsTimerRunning(true);
+      } catch (err) {
+        console.error("Gagal memulihkan soal pilihan ganda:", err);
+      }
+      return;
+    }
+
+    if (type === "essay") {
+      try {
+        const assessmentId = sessionStorage.getItem("assessment_id");
+        const query = assessmentId
+          ? `assessment_id=${encodeURIComponent(assessmentId)}`
+          : `token=${encodeURIComponent(token)}`;
+        const res = await fetch(`/api/assessment/essay?${query}`);
+        const data = await res.json();
+        if (!res.ok || !data.essayRequired) {
+          clearDraftStorage();
+          return;
+        }
+        const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 60);
+        const totalSecs = draft.totalSeconds || durationMinutes * 60;
+        testTotalSecondsRef.current = totalSecs;
+        setEssayQuestions(Array.isArray(data.questions) ? data.questions : []);
+        setEssayAnswers(draft.essayAnswers || {});
+        setEssayStartedAt(draft.essayStartedAt || new Date(testStartedAtMsRef.current).toISOString());
+        setEssayTotalSeconds(totalSecs);
+        setCurrentTest("essay");
+        setView("essay");
+        setGlobalTimeLeft(remaining);
+        setIsTimerRunning(true);
+      } catch (err) {
+        console.error("Gagal memulihkan soal essay:", err);
+      }
+      return;
+    }
+
+    setAnswers(draft.answers || {});
+    setActiveStage(typeof draft.activeStage === "number" ? draft.activeStage : type === "mbti" ? 1 : 0);
+    if (type === "cfit") {
+      setCfitInitialSubtest(draft.cfitInitialSubtest || 1);
+    }
+    setCurrentTest(type);
+    setView(type);
+    if (type !== "cfit") {
+      const durations = { mbti: 15, disc: 20, papi: 30 };
+      const totalSecs = draft.totalSeconds || durations[type] * 60;
+      testTotalSecondsRef.current = totalSecs;
+      const calcRemaining = Math.max(0, totalSecs - Math.floor((Date.now() - testStartedAtMsRef.current) / 1000));
+      setGlobalTimeLeft(calcRemaining);
+      setIsTimerRunning(true);
+    } else {
+      setIsTimerRunning(false);
+    }
+  };
+
   const handleStartTest = async (type: TestType, subtest?: number) => {
+    const existingDraft = readDraft();
+    if (existingDraft && existingDraft.activeTest === type && !completedTests[type]) {
+      await resumeFromDraft(existingDraft);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     if (type === "pg") {
       try {
         const assessmentId = sessionStorage.getItem("assessment_id");
@@ -173,9 +382,12 @@ export default function AssessmentDashboard() {
         }
         const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 120);
         const totalSecs = durationMinutes * 60;
+        const nowMs = Date.now();
+        testStartedAtMsRef.current = nowMs;
+        testTotalSecondsRef.current = totalSecs;
         setPgQuestions(Array.isArray(data.questions) ? data.questions : []);
         setPgAnswers({});
-        setPgStartedAt(new Date().toISOString());
+        setPgStartedAt(new Date(nowMs).toISOString());
         setPgTotalSeconds(totalSecs);
         setCurrentTest("pg");
         setView("pg");
@@ -204,9 +416,12 @@ export default function AssessmentDashboard() {
         }
         const durationMinutes = Math.min(Math.max(Number(data.bundle?.durasi_menit || 30), 1), 60);
         const totalSecs = durationMinutes * 60;
+        const nowMs = Date.now();
+        testStartedAtMsRef.current = nowMs;
+        testTotalSecondsRef.current = totalSecs;
         setEssayQuestions(Array.isArray(data.questions) ? data.questions : []);
         setEssayAnswers({});
-        setEssayStartedAt(new Date().toISOString());
+        setEssayStartedAt(new Date(nowMs).toISOString());
         setEssayTotalSeconds(totalSecs);
         setCurrentTest("essay");
         setView("essay");
@@ -220,16 +435,21 @@ export default function AssessmentDashboard() {
       return;
     }
 
+    const nowMs = Date.now();
+    testStartedAtMsRef.current = nowMs;
     setView(type);
     setCurrentTest(type);
     setActiveStage(type === "mbti" ? 1 : 0);
     if (type === "cfit") {
       setCfitInitialSubtest(subtest || 1);
+      testTotalSecondsRef.current = 0;
     }
     setAnswers({});
     if (type !== "cfit") {
       const durations = { mbti: 15, disc: 20, papi: 30 };
-      setGlobalTimeLeft(durations[type] * 60);
+      const totalSecs = durations[type] * 60;
+      testTotalSecondsRef.current = totalSecs;
+      setGlobalTimeLeft(totalSecs);
       setIsTimerRunning(true);
     } else {
       setIsTimerRunning(false);
@@ -275,6 +495,7 @@ export default function AssessmentDashboard() {
           }),
         });
         if (submitRes.ok) {
+          clearDraftStorage();
           setCompletedTests((prev) => ({ ...prev, essay: true }));
           await checkStatus();
         } else {
@@ -307,6 +528,7 @@ export default function AssessmentDashboard() {
           }),
         });
         if (submitRes.ok) {
+          clearDraftStorage();
           setCompletedTests((prev) => ({ ...prev, pg: true }));
           await checkStatus();
         } else {
@@ -343,6 +565,7 @@ export default function AssessmentDashboard() {
         });
         
         if (submitRes.ok) {
+          clearDraftStorage();
           setCompletedTests(prev => ({ ...prev, [currentTest]: true }));
           await checkStatus();
         } else {
@@ -371,6 +594,12 @@ export default function AssessmentDashboard() {
           token
         })
       });
+      clearDraftStorage();
+      try {
+        localStorage.removeItem(sessionKey);
+      } catch {
+        // Abaikan error storage
+      }
       setView("result");
     } catch (err) {
       console.error("Gagal menyelesaikan rangkaian ujian:", err);
@@ -424,69 +653,6 @@ export default function AssessmentDashboard() {
                   Silakan selesaikan {totalModules} modul tes asesmen di bawah ini secara mandiri dan jujur.
                 </p>
               </div>
-            </div>
-
-            {/* Overall Progress Banner & Complete Action Button */}
-            <div className={`p-6 rounded-xl border transition-all duration-500 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-6 ${
-              isAllTestsDone 
-                ? "bg-gradient-to-r from-emerald-600 to-teal-700 text-white border-emerald-500" 
-                : "bg-white border-slate-200"
-            }`}>
-              <div className="space-y-2 text-center sm:text-left">
-                <div className="flex items-center gap-2 justify-center sm:justify-start">
-                  <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${
-                    isAllTestsDone ? "bg-white/20 text-white" : "bg-blue-50 text-[#0173b6]"
-                  }`}>
-                    Progress Pengerjaan
-                  </span>
-                  <span className="text-xs font-bold font-mono tabular-nums">
-                    {completedCount} / {totalModules} Modul Selesai
-                  </span>
-                </div>
-                <h3 className="text-base font-black uppercase tracking-tight">
-                  {isAllTestsDone ? (
-                    <span className="flex items-center gap-2 justify-center sm:justify-start">
-                      <Sparkles size={18} className="text-amber-300 shrink-0" />
-                      Seluruh Modul Telah Selesai!
-                    </span>
-                  ) : (
-                    "Modul Ujian Psikometri Terdaftar"
-                  )}
-                </h3>
-                <p className={`text-xs ${isAllTestsDone ? "text-emerald-100" : "text-slate-500"}`}>
-                  {isAllTestsDone 
-                    ? "Semua jawaban telah tersimpan. Klik tombol di samping untuk memfinalisasi & menyelesaikan ujian."
-                    : "Selesaikan semua modul ujian yang tersedia untuk menutup rangkaian ujian ini."}
-                </p>
-              </div>
-
-              {/* ACTION BUTTON: FINISH & EXIT */}
-              <button
-                onClick={handleFinalizeAll}
-                disabled={!isAllTestsDone || isFinalizing}
-                className={`w-full sm:w-auto px-8 py-4 font-black rounded-lg uppercase text-xs tracking-wider transition-all flex items-center justify-center gap-2 shrink-0 shadow-lg ${
-                  isAllTestsDone 
-                    ? "bg-white text-emerald-800 hover:bg-emerald-50 shadow-emerald-900/20 active:scale-95 cursor-pointer" 
-                    : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
-                }`}
-              >
-                {isFinalizing ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    Memproses...
-                  </>
-                ) : isAllTestsDone ? (
-                  <>
-                    <CheckCircle2 size={18} className="text-emerald-600" />
-                    Selesaikan & Kirim Hasil Ujian
-                  </>
-                ) : (
-                  <>
-                    <Lock size={16} />
-                    Selesaikan {totalModules}/{totalModules} Tes Untuk Keluar ({completedCount}/{totalModules})
-                  </>
-                )}
-              </button>
             </div>
 
             {/* Test Cards List */}
@@ -748,6 +914,69 @@ export default function AssessmentDashboard() {
                 </div>
               )}
             </div>
+
+            {/* Overall Progress Banner & Complete Action Button */}
+            <div className={`p-6 rounded-xl border transition-all duration-500 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-6 ${
+              isAllTestsDone 
+                ? "bg-gradient-to-r from-emerald-600 to-teal-700 text-white border-emerald-500" 
+                : "bg-white border-slate-200"
+            }`}>
+              <div className="space-y-2 text-center sm:text-left">
+                <div className="flex items-center gap-2 justify-center sm:justify-start">
+                  <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${
+                    isAllTestsDone ? "bg-white/20 text-white" : "bg-blue-50 text-[#0173b6]"
+                  }`}>
+                    Progress Pengerjaan
+                  </span>
+                  <span className="text-xs font-bold font-mono tabular-nums">
+                    {completedCount} / {totalModules} Modul Selesai
+                  </span>
+                </div>
+                <h3 className="text-base font-black uppercase tracking-tight">
+                  {isAllTestsDone ? (
+                    <span className="flex items-center gap-2 justify-center sm:justify-start">
+                      <Sparkles size={18} className="text-amber-300 shrink-0" />
+                      Seluruh Modul Telah Selesai!
+                    </span>
+                  ) : (
+                    "Modul Ujian Psikometri Terdaftar"
+                  )}
+                </h3>
+                <p className={`text-xs ${isAllTestsDone ? "text-emerald-100" : "text-slate-500"}`}>
+                  {isAllTestsDone 
+                    ? "Semua jawaban telah tersimpan. Klik tombol di samping untuk memfinalisasi & menyelesaikan ujian."
+                    : "Selesaikan semua modul ujian yang tersedia untuk menutup rangkaian ujian ini."}
+                </p>
+              </div>
+
+              {/* ACTION BUTTON: FINISH & EXIT */}
+              <button
+                onClick={handleFinalizeAll}
+                disabled={!isAllTestsDone || isFinalizing}
+                className={`w-full sm:w-auto px-8 py-4 font-black rounded-lg uppercase text-xs tracking-wider transition-all flex items-center justify-center gap-2 shrink-0 shadow-lg ${
+                  isAllTestsDone 
+                    ? "bg-white text-emerald-800 hover:bg-emerald-50 shadow-emerald-900/20 active:scale-95 cursor-pointer" 
+                    : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
+                }`}
+              >
+                {isFinalizing ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Memproses...
+                  </>
+                ) : isAllTestsDone ? (
+                  <>
+                    <CheckCircle2 size={18} className="text-emerald-600" />
+                    Selesaikan & Kirim Hasil Ujian
+                  </>
+                ) : (
+                  <>
+                    <Lock size={16} />
+                    Selesaikan {totalModules}/{totalModules} Tes Untuk Keluar ({completedCount}/{totalModules})
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
 
@@ -858,6 +1087,7 @@ export default function AssessmentDashboard() {
                 setAnswers={setAnswers}
                 onBack={() => setView("dashboard")}
                 onNext={handleFinishTest}
+                draftStorageKey={cfitMetaKey}
               />
             ) : view === "pg" ? (
               <PgTestContent

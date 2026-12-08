@@ -20,7 +20,26 @@ export default function VerificationPage() {
   const [mounted, setMounted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    setMounted(true);
+    if (!token) return;
+    try {
+      const savedSessionRaw = localStorage.getItem(`assessment_session_${token}`);
+      if (savedSessionRaw) {
+        const savedSession = JSON.parse(savedSessionRaw);
+        if (savedSession?.assessmentId) {
+          sessionStorage.setItem("verified_token", String(token));
+          sessionStorage.setItem("assessment_id", String(savedSession.assessmentId));
+          if (savedSession.candidateId) {
+            sessionStorage.setItem("candidate_id", String(savedSession.candidateId));
+          }
+          router.replace(`/assessment/${token}/dashboard`);
+        }
+      }
+    } catch {
+      // Abaikan error localStorage jika korup
+    }
+  }, [token, router]);
 
 const handleVerify = async (e: React.FormEvent) => {
   e.preventDefault();
@@ -41,10 +60,23 @@ const handleVerify = async (e: React.FormEvent) => {
       return;
     }
 
-    // Jika sukses, simpan sesi dan arahkan ke dashboard ujian
+    // Jika sukses, simpan sesi di sessionStorage & localStorage lalu arahkan ke dashboard ujian
     sessionStorage.setItem("verified_token", token as string);
     sessionStorage.setItem("assessment_id", data.assessmentId);
     sessionStorage.setItem("candidate_id", data.candidateId);
+    try {
+      localStorage.setItem(
+        `assessment_session_${token}`,
+        JSON.stringify({
+          token,
+          assessmentId: data.assessmentId,
+          candidateId: data.candidateId,
+          verifiedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Abaikan jika storage penuh
+    }
     
     router.push(`/assessment/${token}/dashboard`);
   } catch (error: any) {
