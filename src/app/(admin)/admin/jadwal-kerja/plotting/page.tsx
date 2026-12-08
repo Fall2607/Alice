@@ -133,6 +133,7 @@ export default function ManajemenJadwalKaryawanPage() {
   const getShiftCategory = (nama_shift: string): string => {
     const name = nama_shift.toLowerCase();
     if (name.includes("sakit")) return "Sakit";
+    if (name.includes("cuti khusus")) return "Cuti Khusus";
     if (name.includes("cuti") || name.includes("izin")) return "Cuti";
     if (name.includes("libur") || name.includes("lepas")) return "Libur";
     if (name.includes("malam")) return "Malam";
@@ -140,7 +141,7 @@ export default function ManajemenJadwalKaryawanPage() {
     if (name.includes("middle")) return "Middle";
     return "Pagi";
   };
-  const categories = ["Pagi", "Middle", "Siang", "Malam", "Libur", "Cuti", "Sakit"];
+  const categories = ["Pagi", "Middle", "Siang", "Malam", "Libur", "Cuti", "Cuti Khusus", "Sakit"];
 
   const fetchData = async () => {
     try {
@@ -1057,7 +1058,7 @@ export default function ManajemenJadwalKaryawanPage() {
                                 );
                               });
 
-                              const isReadOnlyCol = cat === "Cuti" || cat === "Sakit";
+                              const isReadOnlyCol = cat === "Cuti" || cat === "Cuti Khusus" || cat === "Sakit";
 
                               return (
                                 <td
@@ -1075,6 +1076,7 @@ export default function ManajemenJadwalKaryawanPage() {
                                         let bgClass = "bg-white text-slate-800 border-slate-200/90 shadow-2xs";
                                         if (cat === "Libur") bgClass = "bg-amber-50 text-amber-800 border-amber-200/70";
                                         if (cat === "Cuti") bgClass = "bg-blue-50 text-[#0173b6] border-blue-200/70 font-bold";
+                                        if (cat === "Cuti Khusus") bgClass = "bg-cyan-50 text-cyan-800 border-cyan-200/80 font-bold";
                                         if (cat === "Sakit") bgClass = "bg-teal-50 text-teal-800 border-teal-200/70 font-bold";
 
                                         return (

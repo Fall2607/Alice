@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import jwt from "jsonwebtoken";
 import { sendCutiMagicLink } from "@/app/lib/email";
+import { injectCutiToShift } from "../inject-shift";
 
 export async function PATCH(request: Request, context: any) {
   const params = await context.params;
@@ -93,28 +94,42 @@ export async function PATCH(request: Request, context: any) {
       updateQuery = `UPDATE pengajuan_cuti SET status = $1::status_cuti, hc_approved_by_id = $2, approved_by_id = $2 WHERE id = $3 RETURNING *`;
       updateParams = [nextStatus, approver_id, id];
 
-      // Jika disetujui HC, potong sisa cuti karyawan
-      const tglMulai = new Date(cuti.tanggal_mulai);
-      const tglSelesai = new Date(cuti.tanggal_selesai);
-      const durasi = Math.ceil((tglSelesai.getTime() - tglMulai.getTime()) / (1000 * 3600 * 24)) + 1;
+      // Jika disetujui HC dan jenis cuti adalah Tahunan, potong sisa cuti karyawan
+      if (cuti.jenis_cuti === 'Tahunan') {
+        const tglMulai = new Date(cuti.tanggal_mulai);
+        const tglSelesai = new Date(cuti.tanggal_selesai);
+        const durasi = cuti.jumlah_hari || (Math.ceil((tglSelesai.getTime() - tglMulai.getTime()) / (1000 * 3600 * 24)) + 1);
 
-      const updateKaryawanRes = await client.query(
-        `UPDATE karyawan SET sisa_cuti = sisa_cuti - $1 WHERE id = $2 AND sisa_cuti >= $1 RETURNING sisa_cuti`,
-        [durasi, cuti.karyawan_id]
-      );
-
-      if (updateKaryawanRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return NextResponse.json(
-          { message: "Sisa cuti karyawan tidak mencukupi untuk disetujui." },
-          { status: 400 }
+        const updateKaryawanRes = await client.query(
+          `UPDATE karyawan SET sisa_cuti = sisa_cuti - $1 WHERE id = $2 AND sisa_cuti >= $1 RETURNING sisa_cuti`,
+          [durasi, cuti.karyawan_id]
         );
+
+        if (updateKaryawanRes.rowCount === 0) {
+          await client.query("ROLLBACK");
+          return NextResponse.json(
+            { message: "Sisa cuti karyawan tidak mencukupi untuk disetujui." },
+            { status: 400 }
+          );
+        }
       }
     }
 
     const updateCutiRes = await client.query(updateQuery, updateParams);
     const updatedCuti = updateCutiRes.rows[0];
     await client.query("COMMIT");
+
+    if (nextStatus === 'Disetujui') {
+      await injectCutiToShift(
+        cuti.id,
+        cuti.karyawan_id,
+        cuti.tanggal_mulai,
+        cuti.tanggal_selesai,
+        approver_id,
+        cuti.alasan,
+        cuti.jenis_cuti
+      );
+    }
 
     // Kirim email ke SPV jika lanjut ke Menunggu SPV
     if (nextStatus === 'Menunggu SPV' && spvEmail && spvId) {

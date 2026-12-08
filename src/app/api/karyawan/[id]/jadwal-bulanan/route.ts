@@ -18,10 +18,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         const year = parseInt(yearStr);
         const month = parseInt(monthStr); // 1-12
 
-        // Ambil data dasar karyawan
+        // Ambil data dasar karyawan beserta tipe jadwal kerja
         const karRes = await pool.query(`
-            SELECT k.id, k.jadwal_kerja_id, lj.nama_level as jabatan 
+            SELECT k.id, k.jadwal_kerja_id, jk.tipe as tipe_jadwal, jk.nama_jadwal, lj.nama_level as jabatan 
             FROM karyawan k
+            LEFT JOIN jadwal_kerja jk ON k.jadwal_kerja_id = jk.id
             LEFT JOIN jabatan j ON k.jabatan_id = j.id
             LEFT JOIN level_jabatan lj ON j.level_jabatan_id = lj.id
             WHERE k.id = $1
@@ -57,16 +58,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         const pad2 = (n: number) => String(n).padStart(2, '0');
         const startDate = new Date(year, month - 2, 26);
         const endDate = new Date(year, month - 1, 25);
+        const extendedEndDate = new Date(endDate.getTime());
+        extendedEndDate.setDate(extendedEndDate.getDate() + 6);
         const startStr = `${startDate.getFullYear()}-${pad2(startDate.getMonth() + 1)}-${pad2(startDate.getDate())}`;
-        const endStr = `${endDate.getFullYear()}-${pad2(endDate.getMonth() + 1)}-${pad2(endDate.getDate())}`;
+        const extendedEndStr = `${extendedEndDate.getFullYear()}-${pad2(extendedEndDate.getMonth() + 1)}-${pad2(extendedEndDate.getDate())}`;
 
-        // Ambil karyawan_shift (override) untuk periode cut-off (26 bulan lalu s/d 25 bulan terpilih)
+        // Ambil karyawan_shift (override) untuk periode cut-off (+6 hari buffer untuk cek piket Sabtu)
         const overrideRes = await pool.query(`
             SELECT ks.tanggal, s.id as shift_id, s.nama_shift, s.jam_masuk, s.jam_keluar
             FROM karyawan_shift ks
             JOIN shift s ON ks.shift_id = s.id
-            WHERE ks.karyawan_id = $1 AND ks.tanggal::text >= $2 AND ks.tanggal::text <= $3
-        `, [karyawanId, startStr, endStr]);
+            WHERE ks.karyawan_id = $1 AND LEFT(ks.tanggal::text, 10) >= $2 AND LEFT(ks.tanggal::text, 10) <= $3
+        `, [karyawanId, startStr, extendedEndStr]);
         
         const overrides: Record<string, any[]> = {};
         for (const row of overrideRes.rows) {
@@ -134,17 +137,40 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
                 jam_keluar: s.jam_keluar,
             }));
 
+            const hasDefaultSchedule = Object.keys(defaultShifts).length > 0;
+            const isFixedSchedule = karyawan.tipe_jadwal !== 'SHIFT' && hasDefaultSchedule;
+
+            let isLibur = false;
+            if (formattedShifts.length > 0) {
+                isLibur = formattedShifts.every((s) => {
+                    const nm = (s.nama_shift || '').toLowerCase();
+                    if (nm.includes('cuti') || nm.includes('izin') || nm.includes('sakit')) {
+                        return false;
+                    }
+                    return nm.includes('libur') || nm.includes('off') || nm.includes('lepas') || !s.jam_masuk;
+                });
+            } else if (isFixedSchedule) {
+                // Jadwal tetap (misal 8-5 Senin-Jumat atau 8-4 Senin-Sabtu): hari tanpa jadwal default & tanpa override adalah Libur
+                isLibur = true;
+            }
+
             schedule.push({
                 date: dateStr,
-                dayOfWeek: jsDayOfWeek, // JS Format untuk Frontend
-                shift: formattedShifts.length > 0 ? formattedShifts[0] : null, // Backward compatibility
-                shifts: formattedShifts // Array untuk double shift
+                dayOfWeek: jsDayOfWeek,
+                is_libur: isLibur,
+                shift: formattedShifts.length > 0 ? formattedShifts[0] : null,
+                shifts: formattedShifts
             });
 
             curDate.setDate(curDate.getDate() + 1);
         }
 
-        return NextResponse.json({ schedule });
+        return NextResponse.json({
+            tipe_jadwal: karyawan.tipe_jadwal || null,
+            nama_jadwal: karyawan.nama_jadwal || null,
+            has_default_schedule: Object.keys(defaultShifts).length > 0,
+            schedule,
+        });
 
     } catch (err: any) {
         console.error("Error fetching jadwal bulanan:", err);

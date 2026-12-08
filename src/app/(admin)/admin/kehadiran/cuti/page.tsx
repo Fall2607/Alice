@@ -53,6 +53,7 @@ interface CutiRecord {
   spv_id?: string;
   tanggal_pengajuan?: string;
   created_at?: string;
+  lampiran_url?: string | null;
 }
 
 interface KaryawanCuti {
@@ -96,6 +97,7 @@ interface SuratSakitRecord {
   status: string;
   tanggal_pengajuan?: string;
   created_at?: string;
+  lampiran_url?: string | null;
 }
 
 type FormOption = { value: string | number; label: string };
@@ -1311,7 +1313,14 @@ export default function ApprovalCutiPage() {
                               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                 Jenis Cuti
                               </p>
-                              <p className="text-xs font-bold text-slate-800 mt-0.5">{cuti.jenis_cuti}</p>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <p className="text-xs font-bold text-slate-800">{cuti.jenis_cuti}</p>
+                                {cuti.jenis_cuti && cuti.jenis_cuti !== "Tahunan" && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-violet-50 text-violet-700 border border-violet-200">
+                                    Cuti Khusus
+                                  </span>
+                                )}
+                              </div>
                             </div>
                             <div>
                               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1335,11 +1344,23 @@ export default function ApprovalCutiPage() {
 
                           {/* Quoted Reason */}
                           {cuti.alasan && (
-                            <div className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100 flex items-start gap-2">
-                              <span className="text-[10px] font-bold uppercase text-slate-400 shrink-0 mt-0.5">
-                                Alasan:
-                              </span>
-                              <span className="italic">&quot;{cuti.alasan}&quot;</span>
+                            <div className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <span className="text-[10px] font-bold uppercase text-slate-400 shrink-0 mt-0.5">
+                                  Alasan:
+                                </span>
+                                <span className="italic">&quot;{cuti.alasan}&quot;</span>
+                              </div>
+                              {cuti.lampiran_url && (
+                                <a
+                                  href={cuti.lampiran_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-bold hover:bg-violet-100 transition-colors shrink-0"
+                                >
+                                  Lampiran Bukti
+                                </a>
+                              )}
                             </div>
                           )}
                         </div>

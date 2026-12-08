@@ -42,6 +42,7 @@ export default function DashboardAbsensiPage() {
     tepatWaktuHariIni: 0,
     terlambatHariIni: 0,
     cutiHariIni: 0,
+    cutiKhususHariIni: 0,
     izinHariIni: 0,
     sakitHariIni: 0,
     liburHariIni: 0,
@@ -49,6 +50,7 @@ export default function DashboardAbsensiPage() {
     kehadiranHariIniRate: 0,
     kehadiranBulanIni: 0,
     cutiRateBulanIni: 0,
+    cutiKhususRateBulanIni: 0,
     izinRateBulanIni: 0,
     sakitRateBulanIni: 0,
     totalDinasAktif: 0,
@@ -57,6 +59,7 @@ export default function DashboardAbsensiPage() {
     totalTelatCutOff: 0,
     totalAlphaCutOff: 0,
     totalCutiCutOff: 0,
+    totalCutiKhususCutOff: 0,
     totalIzinCutOff: 0,
     totalSakitCutOff: 0,
     totalLiburCutOff: 0,
@@ -99,6 +102,7 @@ export default function DashboardAbsensiPage() {
             data.tepatWaktuHariIni ?? Math.max(0, (data.hadirHariIni || 0) - (data.terlambatHariIni || 0)),
           terlambatHariIni: data.terlambatHariIni || 0,
           cutiHariIni: data.cutiHariIni || 0,
+          cutiKhususHariIni: data.cutiKhususHariIni || 0,
           izinHariIni: data.izinHariIni || 0,
           sakitHariIni: data.sakitHariIni || 0,
           liburHariIni: data.liburHariIni || 0,
@@ -106,6 +110,7 @@ export default function DashboardAbsensiPage() {
           kehadiranHariIniRate: data.kehadiranHariIniRate ?? 0,
           kehadiranBulanIni: data.kehadiranBulanIni || 0,
           cutiRateBulanIni: data.cutiRateBulanIni || 0,
+          cutiKhususRateBulanIni: data.cutiKhususRateBulanIni || 0,
           izinRateBulanIni: data.izinRateBulanIni || 0,
           sakitRateBulanIni: data.sakitRateBulanIni || 0,
           totalDinasAktif: data.totalDinasAktif || 0,
@@ -114,6 +119,7 @@ export default function DashboardAbsensiPage() {
           totalTelatCutOff: data.totalTelatCutOff || 0,
           totalAlphaCutOff: data.totalAlphaCutOff || 0,
           totalCutiCutOff: data.totalCutiCutOff || 0,
+          totalCutiKhususCutOff: data.totalCutiKhususCutOff || 0,
           totalIzinCutOff: data.totalIzinCutOff || 0,
           totalSakitCutOff: data.totalSakitCutOff || 0,
           totalLiburCutOff: data.totalLiburCutOff || 0,
@@ -191,7 +197,7 @@ export default function DashboardAbsensiPage() {
     });
   }, []);
 
-  // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Karyawan - Libur Hari Ini)
+  // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) * 100) / (Total Karyawan - Libur Hari Ini)
   const wajibHadirHariIni = Math.max(0, stats.totalKaryawan - stats.liburHariIni);
   const hadirPercent =
     stats.kehadiranHariIniRate > 0
@@ -200,7 +206,12 @@ export default function DashboardAbsensiPage() {
       ? Math.min(
           Number(
             (
-              ((stats.hadirHariIni + stats.cutiHariIni + stats.izinHariIni + stats.sakitHariIni) * 100) /
+              ((stats.hadirHariIni +
+                stats.cutiHariIni +
+                stats.cutiKhususHariIni +
+                stats.izinHariIni +
+                stats.sakitHariIni) *
+                100) /
               wajibHadirHariIni
             ).toFixed(1)
           ),
@@ -285,8 +296,8 @@ export default function DashboardAbsensiPage() {
         </div>
       </div>
 
-      {/* 3. KPI Summary Ribbon (4 Grid Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* 3. KPI Summary Ribbon (5 Grid Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Card 1: Total Karyawan */}
         <div className="dash-kpi-card bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
           <div>
@@ -299,7 +310,7 @@ export default function DashboardAbsensiPage() {
             </p>
             <p className="text-[11px] text-slate-400 mt-1">Staf dalam unit kerja</p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold">
+          <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
             <Users size={20} />
           </div>
         </div>
@@ -319,10 +330,10 @@ export default function DashboardAbsensiPage() {
               </span>
             </div>
             <p className="text-[11px] text-emerald-600 font-semibold mt-1 font-mono tabular-nums">
-              {stats.tepatWaktuHariIni} Tepat • {stats.terlambatHariIni} Telat • {stats.cutiHariIni + stats.izinHariIni + stats.sakitHariIni} Cuti/Izin/Sakit
+              {stats.tepatWaktuHariIni} Tepat • {stats.terlambatHariIni} Telat
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
             <CalendarDays size={20} />
           </div>
         </div>
@@ -331,24 +342,41 @@ export default function DashboardAbsensiPage() {
         <div className="dash-kpi-card bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Tepat Waktu vs Telat
+              Cuti Tahunan &amp; Sakit
             </p>
-            <p className="text-2xl font-black text-amber-600 mt-0.5 font-mono tabular-nums">
-              <span className="text-emerald-600">{stats.tepatWaktuHariIni}</span>
-              <span className="text-slate-300 mx-1.5">/</span>
-              <span>{stats.terlambatHariIni}</span>
-              <span className="text-xs font-semibold text-slate-500 ml-1.5 font-sans">Staf</span>
+            <p className="text-2xl font-black text-indigo-600 mt-0.5 font-mono tabular-nums">
+              {stats.cutiHariIni + stats.izinHariIni + stats.sakitHariIni}
+              <span className="text-xs font-semibold text-slate-500 ml-1.5 font-sans">Orang</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
-              Hijau: Tepat • Kuning: Terlambat
+              Cuti: {stats.cutiHariIni} • Sakit: {stats.sakitHariIni} • Izin: {stats.izinHariIni}
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
+          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
             <Clock size={20} />
           </div>
         </div>
 
-        {/* Card 4: Belum Absen / Alpha */}
+        {/* Card 4: Cuti Khusus Hari Ini */}
+        <div className="dash-kpi-card bg-white p-4 rounded-2xl border border-cyan-200/90 shadow-2xs flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-700">
+              Cuti Khusus
+            </p>
+            <p className="text-2xl font-black text-cyan-700 mt-0.5 font-mono tabular-nums">
+              {stats.cutiKhususHariIni}
+              <span className="text-xs font-semibold text-slate-500 ml-1.5 font-sans">Orang</span>
+            </p>
+            <p className="text-[11px] text-cyan-600 font-semibold mt-1 font-mono tabular-nums">
+              Cut-Off: {stats.totalCutiKhususCutOff} Hr ({stats.cutiKhususRateBulanIni}%)
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center font-bold shrink-0">
+            <Calendar size={20} />
+          </div>
+        </div>
+
+        {/* Card 5: Belum Absen / Alpha */}
         <div className="dash-kpi-card bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -362,7 +390,7 @@ export default function DashboardAbsensiPage() {
               Libur Hari Ini: {stats.liburHariIni} Staf
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
+          <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
             <AlertTriangle size={20} />
           </div>
         </div>
@@ -379,7 +407,7 @@ export default function DashboardAbsensiPage() {
                   Kedisiplinan Kehadiran Bulan Ini
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Rumus: (Tepat Waktu + Terlambat + Cuti + Izin + Sakit) × 100 / (Hari Kerja - Libur)
+                  Rumus: (Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) × 100 / (Hari Kerja - Libur)
                 </p>
               </div>
               <span className="badge badge-sm font-bold bg-blue-50 text-[#0173b6] border-blue-200">
@@ -432,7 +460,7 @@ export default function DashboardAbsensiPage() {
                 </p>
 
                 {/* Rincian Angka Komponen Rumus Cut-Off */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono tabular-nums text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 font-mono tabular-nums text-[11px]">
                   <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-lg px-2.5 py-1.5">
                     <span className="block text-[9px] font-sans font-bold uppercase text-emerald-700">Tepat Waktu</span>
                     <strong className="text-emerald-800">{stats.totalTepatWaktuCutOff} Hr</strong>
@@ -442,10 +470,14 @@ export default function DashboardAbsensiPage() {
                     <strong className="text-amber-800">{stats.totalTelatCutOff} Hr</strong>
                   </div>
                   <div className="bg-indigo-50/70 border border-indigo-200/60 rounded-lg px-2.5 py-1.5">
-                    <span className="block text-[9px] font-sans font-bold uppercase text-indigo-700">Cuti, Izin &amp; Sakit</span>
+                    <span className="block text-[9px] font-sans font-bold uppercase text-indigo-700">Cuti / Sakit</span>
                     <strong className="text-indigo-800">{stats.totalCutiCutOff + stats.totalIzinCutOff + stats.totalSakitCutOff} Hr</strong>
                   </div>
-                  <div className="bg-rose-50/70 border border-rose-200/60 rounded-lg px-2.5 py-1.5">
+                  <div className="bg-cyan-50/70 border border-cyan-200/60 rounded-lg px-2.5 py-1.5">
+                    <span className="block text-[9px] font-sans font-bold uppercase text-cyan-700">Cuti Khusus</span>
+                    <strong className="text-cyan-800">{stats.totalCutiKhususCutOff} Hr</strong>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 bg-rose-50/70 border border-rose-200/60 rounded-lg px-2.5 py-1.5">
                     <span className="block text-[9px] font-sans font-bold uppercase text-rose-700">Alpha</span>
                     <strong className="text-rose-800">{stats.totalAlphaCutOff} Hr</strong>
                   </div>

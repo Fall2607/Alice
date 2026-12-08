@@ -41,8 +41,23 @@ interface KaryawanRekap {
   id: string;
   nama: string;
   jabatan: string;
-  rekap: { hadir: number; telat: number; alpha: number; libur?: number; cuti?: number; izin: number; sakit?: number };
-  rates?: { kehadiranFisik: number; cutiRate: number; izinRate: number; sakitRate?: number };
+  rekap: {
+    hadir: number;
+    telat: number;
+    alpha: number;
+    libur?: number;
+    cuti?: number;
+    cutiKhusus?: number;
+    izin: number;
+    sakit?: number;
+  };
+  rates?: {
+    kehadiranFisik: number;
+    cutiRate: number;
+    cutiKhususRate?: number;
+    izinRate: number;
+    sakitRate?: number;
+  };
   harian: Record<
     string,
     {
@@ -67,7 +82,7 @@ const SORT_OPTIONS: FormOption[] = [
 
 /**
  * Rumus Baku Tingkat Kehadiran:
- * ((Hadir Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi s/d Hari Ini - Libur/Day Off)
+ * ((Hadir Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) * 100) / (Total Hari Evaluasi s/d Hari Ini - Libur/Day Off)
  */
 const getPersonalAttendanceRate = (kar: KaryawanRekap): number => {
   if (kar.rates?.kehadiranFisik !== undefined) {
@@ -76,6 +91,7 @@ const getPersonalAttendanceRate = (kar: KaryawanRekap): number => {
   const hadirPlusCutiIzinSakit =
     (kar.rekap.hadir || 0) +
     (kar.rekap.cuti || 0) +
+    (kar.rekap.cutiKhusus || 0) +
     (kar.rekap.izin || 0) +
     (kar.rekap.sakit || 0);
   const totalHariWajibNonLibur = hadirPlusCutiIzinSakit + (kar.rekap.alpha || 0);
@@ -93,10 +109,28 @@ const getPersonalCutiRate = (kar: KaryawanRekap): number => {
     (kar.rekap.hadir || 0) +
     (kar.rekap.alpha || 0) +
     (kar.rekap.cuti || 0) +
+    (kar.rekap.cutiKhusus || 0) +
     (kar.rekap.izin || 0) +
     (kar.rekap.sakit || 0);
   if (totalHariWajibNonLibur > 0) {
     return Number((((kar.rekap.cuti || 0) * 100) / totalHariWajibNonLibur).toFixed(1));
+  }
+  return 0;
+};
+
+const getPersonalCutiKhususRate = (kar: KaryawanRekap): number => {
+  if (kar.rates?.cutiKhususRate !== undefined) {
+    return kar.rates.cutiKhususRate;
+  }
+  const totalHariWajibNonLibur =
+    (kar.rekap.hadir || 0) +
+    (kar.rekap.alpha || 0) +
+    (kar.rekap.cuti || 0) +
+    (kar.rekap.cutiKhusus || 0) +
+    (kar.rekap.izin || 0) +
+    (kar.rekap.sakit || 0);
+  if (totalHariWajibNonLibur > 0) {
+    return Number((((kar.rekap.cutiKhusus || 0) * 100) / totalHariWajibNonLibur).toFixed(1));
   }
   return 0;
 };
@@ -109,6 +143,7 @@ const getPersonalIzinRate = (kar: KaryawanRekap): number => {
     (kar.rekap.hadir || 0) +
     (kar.rekap.alpha || 0) +
     (kar.rekap.cuti || 0) +
+    (kar.rekap.cutiKhusus || 0) +
     (kar.rekap.izin || 0) +
     (kar.rekap.sakit || 0);
   if (totalHariWajibNonLibur > 0) {
@@ -125,6 +160,7 @@ const getPersonalSakitRate = (kar: KaryawanRekap): number => {
     (kar.rekap.hadir || 0) +
     (kar.rekap.alpha || 0) +
     (kar.rekap.cuti || 0) +
+    (kar.rekap.cutiKhusus || 0) +
     (kar.rekap.izin || 0) +
     (kar.rekap.sakit || 0);
   if (totalHariWajibNonLibur > 0) {
@@ -267,9 +303,15 @@ export default function RekapAbsensiPage() {
     [totalHadirAll, tepatWaktuPct]
   );
 
-  // Metrik Cuti, Libur, Izin & Sakit
+  // Metrik Cuti Tahunan, Cuti Khusus, Libur, Izin & Sakit
   const totalUserCuti = useMemo(() => data.filter((curr) => (curr.rekap.cuti || 0) > 0).length, [data]);
   const totalHariCutiAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.cuti || 0), 0), [data]);
+
+  const totalUserCutiKhusus = useMemo(() => data.filter((curr) => (curr.rekap.cutiKhusus || 0) > 0).length, [data]);
+  const totalHariCutiKhususAll = useMemo(
+    () => data.reduce((acc, curr) => acc + (curr.rekap.cutiKhusus || 0), 0),
+    [data]
+  );
 
   const totalUserLibur = useMemo(() => data.filter((curr) => (curr.rekap.libur || 0) > 0).length, [data]);
   const totalHariLiburAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.libur || 0), 0), [data]);
@@ -280,10 +322,10 @@ export default function RekapAbsensiPage() {
   const totalUserSakit = useMemo(() => data.filter((curr) => (curr.rekap.sakit || 0) > 0).length, [data]);
   const totalHariSakitAll = useMemo(() => data.reduce((acc, curr) => acc + (curr.rekap.sakit || 0), 0), [data]);
 
-  // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur/Day Off)
+  // Rumus Baku: ((Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur/Day Off)
   const totalHadirPlusCutiIzinAll = useMemo(
-    () => totalHadirAll + totalHariCutiAll + totalHariIzinAll + totalHariSakitAll,
-    [totalHadirAll, totalHariCutiAll, totalHariIzinAll, totalHariSakitAll]
+    () => totalHadirAll + totalHariCutiAll + totalHariCutiKhususAll + totalHariIzinAll + totalHariSakitAll,
+    [totalHadirAll, totalHariCutiAll, totalHariCutiKhususAll, totalHariIzinAll, totalHariSakitAll]
   );
   const totalPlottingAll = useMemo(
     () => totalHadirPlusCutiIzinAll + totalAlpha,
@@ -303,6 +345,13 @@ export default function RekapAbsensiPage() {
     }
     return "0.0";
   }, [totalHariCutiAll, totalPlottingAll]);
+
+  const avgCutiKhususRate = useMemo(() => {
+    if (totalPlottingAll > 0) {
+      return ((totalHariCutiKhususAll * 100) / totalPlottingAll).toFixed(1);
+    }
+    return "0.0";
+  }, [totalHariCutiKhususAll, totalPlottingAll]);
 
   const avgIzinRate = useMemo(() => {
     if (totalPlottingAll > 0) {
@@ -495,7 +544,7 @@ export default function RekapAbsensiPage() {
             formatTime(harian.jam_keluar),
             harian.menit_terlambat || 0,
             harian.menit_pulang_cepat || 0,
-            harian.status.toUpperCase(),
+            harian.status.replace("_", " ").toUpperCase(),
           ]);
 
           row.eachCell((cell) => {
@@ -788,19 +837,19 @@ export default function RekapAbsensiPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          {/* CARD 5: PEGAWAI CUTI */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* CARD 5: PEGAWAI CUTI TAHUNAN */}
           <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
             <div>
               <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Cuti</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuti Tahunan</p>
                 <span className="badge badge-xs bg-indigo-100 text-indigo-700 font-bold font-mono text-[9px]">{avgCutiRate}%</span>
               </div>
               <p className="text-2xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
-                {totalUserCuti} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
+                {totalHariCutiAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
               </p>
               <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalHariCutiAll} Hari Terpakai
+                {totalUserCuti} Pegawai Cuti Tahunan
               </p>
             </div>
             <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
@@ -808,7 +857,26 @@ export default function RekapAbsensiPage() {
             </div>
           </div>
 
-          {/* CARD 6: PEGAWAI SAKIT */}
+          {/* CARD 6: PEGAWAI CUTI KHUSUS */}
+          <div className="rekap-kpi-card bg-white border border-cyan-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">Cuti Khusus</p>
+                <span className="badge badge-xs bg-cyan-100 text-cyan-800 font-bold font-mono text-[9px]">{avgCutiKhususRate}%</span>
+              </div>
+              <p className="text-2xl font-black text-cyan-700 font-mono tabular-nums mt-0.5">
+                {totalHariCutiKhususAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserCutiKhusus} Pegawai Cuti Khusus
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center font-bold shrink-0">
+              <Calendar size={22} />
+            </div>
+          </div>
+
+          {/* CARD 7: PEGAWAI SAKIT */}
           <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
             <div>
               <div className="flex items-center gap-1.5">
@@ -827,18 +895,18 @@ export default function RekapAbsensiPage() {
             </div>
           </div>
 
-          {/* CARD 7: PEGAWAI LIBUR */}
+          {/* CARD 8: PEGAWAI LIBUR */}
           <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Libur</p>
-              <p className="text-2xl font-black text-cyan-600 font-mono tabular-nums mt-0.5">
+              <p className="text-2xl font-black text-slate-700 font-mono tabular-nums mt-0.5">
                 {totalUserLibur} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
               </p>
               <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
                 {totalHariLiburAll} Hari Plot Libur
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold shrink-0">
               <Coffee size={22} />
             </div>
           </div>
@@ -1018,6 +1086,7 @@ export default function RekapAbsensiPage() {
                   <th className="py-3.5 px-4 text-center">Izin</th>
                   <th className="py-3.5 px-4 text-center">Sakit</th>
                   <th className="py-3.5 px-4 text-center">Cuti</th>
+                  <th className="py-3.5 px-4 text-center">Cuti Khusus</th>
                   <th className="py-3.5 px-6 text-center w-64">
                     <button
                       type="button"
@@ -1042,6 +1111,7 @@ export default function RekapAbsensiPage() {
                 {filteredData.map((kar, idx) => {
                   const rateNum = getPersonalAttendanceRate(kar);
                   const cutiRateNum = getPersonalCutiRate(kar);
+                  const cutiKhususRateNum = getPersonalCutiKhususRate(kar);
                   const izinRateNum = getPersonalIzinRate(kar);
                   const sakitRateNum = getPersonalSakitRate(kar);
 
@@ -1135,6 +1205,17 @@ export default function RekapAbsensiPage() {
                         </span>
                       </td>
 
+                      <td className="py-3.5 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg font-bold font-mono tabular-nums border ${(kar.rekap.cutiKhusus || 0) > 0
+                              ? "bg-cyan-50 text-cyan-700 border-cyan-200/70"
+                              : "bg-slate-50 text-slate-400 border-slate-200/50"
+                            }`}
+                        >
+                          {kar.rekap.cutiKhusus ?? 0}
+                        </span>
+                      </td>
+
                       <td className="py-3.5 px-6">
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-3">
@@ -1159,10 +1240,13 @@ export default function RekapAbsensiPage() {
                               {Math.min(rateNum, 100)}%
                             </span>
                           </div>
-                          {(cutiRateNum > 0 || izinRateNum > 0 || sakitRateNum > 0) && (
+                          {(cutiRateNum > 0 || cutiKhususRateNum > 0 || izinRateNum > 0 || sakitRateNum > 0) && (
                             <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-400 px-0.5">
                               {cutiRateNum > 0 && (
                                 <span className="text-indigo-600 font-semibold">Cuti: {cutiRateNum}%</span>
+                              )}
+                              {cutiKhususRateNum > 0 && (
+                                <span className="text-cyan-600 font-semibold">Khusus: {cutiKhususRateNum}%</span>
                               )}
                               {izinRateNum > 0 && (
                                 <span className="text-sky-600 font-semibold">Izin: {izinRateNum}%</span>
@@ -1219,7 +1303,11 @@ export default function RekapAbsensiPage() {
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3.5 h-3.5 rounded bg-indigo-500 shadow-2xs"></div>
-                <span className="font-semibold text-slate-600">Cuti</span>
+                <span className="font-semibold text-slate-600">Cuti Tahunan</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="w-3.5 h-3.5 rounded bg-cyan-500 shadow-2xs"></div>
+                <span className="font-semibold text-slate-600">Cuti Khusus</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3.5 h-3.5 rounded bg-slate-200"></div>
@@ -1288,9 +1376,12 @@ export default function RekapAbsensiPage() {
                         } else if (statusObj.status === "sakit") {
                           bgColor = "bg-teal-500 hover:bg-teal-600";
                           tooltip = `${dateStr}: Sakit`;
+                        } else if (statusObj.status === "cuti_khusus") {
+                          bgColor = "bg-cyan-500 hover:bg-cyan-600";
+                          tooltip = `${dateStr}: Cuti Khusus`;
                         } else if (statusObj.status === "cuti") {
                           bgColor = "bg-indigo-500 hover:bg-indigo-600";
-                          tooltip = `${dateStr}: Cuti Kerja Terjadwal`;
+                          tooltip = `${dateStr}: Cuti Tahunan Terjadwal`;
                         } else if (statusObj.status === "libur") {
                           bgColor = "bg-slate-200 hover:bg-slate-300";
                           tooltip = `${dateStr}: Libur Jadwal Shift`;
@@ -1344,7 +1435,7 @@ export default function RekapAbsensiPage() {
             </div>
 
             {/* Modal Sub-Ribbon Quick Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 p-4 bg-slate-50 border-b border-slate-200 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 p-4 bg-slate-50 border-b border-slate-200 text-xs">
               <div className="bg-white p-3 rounded-xl border border-slate-200/80 text-center">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Hadir</p>
                 <p className="text-lg font-black text-emerald-600 font-mono tabular-nums mt-0.5">
@@ -1365,14 +1456,20 @@ export default function RekapAbsensiPage() {
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200/80 text-center">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Libur</p>
-                <p className="text-lg font-black text-cyan-600 font-mono tabular-nums mt-0.5">
+                <p className="text-lg font-black text-slate-600 font-mono tabular-nums mt-0.5">
                   {selectedUserDetail.rekap.libur ?? 0} Hari
                 </p>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200/80 text-center">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuti</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuti Tahunan</p>
                 <p className="text-lg font-black text-indigo-600 font-mono tabular-nums mt-0.5">
                   {selectedUserDetail.rekap.cuti ?? 0} Hari
+                </p>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-cyan-200/80 text-center">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">Cuti Khusus</p>
+                <p className="text-lg font-black text-cyan-700 font-mono tabular-nums mt-0.5">
+                  {selectedUserDetail.rekap.cutiKhusus ?? 0} Hari
                 </p>
               </div>
               <div className="bg-white p-3 rounded-xl border border-slate-200/80 text-center">
@@ -1499,10 +1596,14 @@ export default function RekapAbsensiPage() {
                                         ? "badge-info text-white"
                                         : dayData?.status === "sakit"
                                           ? "bg-teal-600 border-teal-600 text-white"
-                                          : "badge-ghost text-slate-500"
+                                          : dayData?.status === "cuti_khusus"
+                                            ? "bg-cyan-600 border-cyan-600 text-white"
+                                            : dayData?.status === "cuti"
+                                              ? "bg-indigo-600 border-indigo-600 text-white"
+                                              : "badge-ghost text-slate-500"
                                 }`}
                             >
-                              {dayData?.status || "Libur"}
+                              {dayData?.status === "cuti_khusus" ? "Cuti Khusus" : dayData?.status || "Libur"}
                             </span>
                           </td>
                         </tr>

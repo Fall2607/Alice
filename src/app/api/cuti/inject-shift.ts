@@ -1,78 +1,103 @@
 import pool from "@/app/lib/db";
+import { isCutiKhususType } from "@/app/lib/cutiConstants";
 
-export async function injectCutiToShift(cuti_id: string, karyawan_id: string, tanggal_mulai: string | Date, tanggal_selesai: string | Date, approver_id: string, alasan?: string) {
+export async function resolveTargetCutiShiftId(jenisCuti?: string | null): Promise<number> {
+  const targetShiftName = isCutiKhususType(jenisCuti) ? "Cuti Khusus" : "Cuti";
+  const shiftRes = await pool.query(
+    `SELECT id FROM shift WHERE LOWER(TRIM(nama_shift)) = LOWER($1) LIMIT 1`,
+    [targetShiftName]
+  );
+
+  if (shiftRes.rows.length > 0) {
+    return Number(shiftRes.rows[0].id);
+  }
+
+  const insertShift = await pool.query(
+    `INSERT INTO shift (nama_shift, jam_masuk, jam_keluar, is_cross_day)
+     VALUES ($1, NULL, NULL, false)
+     RETURNING id`,
+    [targetShiftName]
+  );
+  return Number(insertShift.rows[0].id);
+}
+
+export async function getAllCutiShiftIds(): Promise<number[]> {
+  const res = await pool.query(
+    `SELECT id FROM shift WHERE LOWER(TRIM(nama_shift)) IN ('cuti', 'cuti khusus')`
+  );
+  return res.rows.map((r) => Number(r.id));
+}
+
+export async function injectCutiToShift(
+  cuti_id: string,
+  karyawan_id: string,
+  tanggal_mulai: string | Date,
+  tanggal_selesai: string | Date,
+  approver_id: string,
+  alasan?: string,
+  jenis_cuti?: string | null
+) {
   try {
-    // 1. Cari atau buat Master Shift "Cuti"
-    let shiftCutiId = null;
-    const shiftRes = await pool.query(`SELECT id FROM shift WHERE nama_shift ILIKE 'Cuti' LIMIT 1`);
-    
-    if (shiftRes.rows.length > 0) {
-      shiftCutiId = shiftRes.rows[0].id;
-    } else {
-      const insertShift = await pool.query(`
-        INSERT INTO shift (nama_shift, jam_masuk, jam_keluar, is_cross_day)
-        VALUES ('Cuti', NULL, NULL, false)
-        RETURNING id
-      `);
-      shiftCutiId = insertShift.rows[0].id;
-    }
+    const shiftCutiId = await resolveTargetCutiShiftId(jenis_cuti);
 
-    // 2. Generate daftar tanggal (YYYY-MM-DD)
     let dateArray: string[] = [];
     const datesMatch = alasan?.match(/\[DATES:\s*([^\]]+)\]/);
     if (datesMatch) {
-       dateArray = datesMatch[1].split(',').map(d => d.trim());
+      dateArray = datesMatch[1].split(",").map((d) => d.trim());
     } else {
-       const startDate = new Date(tanggal_mulai);
-       const endDate = new Date(tanggal_selesai);
-       let currentDate = new Date(startDate);
-       while (currentDate <= endDate) {
-         const yyyy = currentDate.getFullYear();
-         const mm = String(currentDate.getMonth() + 1).padStart(2, '0');
-         const dd = String(currentDate.getDate()).padStart(2, '0');
-         dateArray.push(`${yyyy}-${mm}-${dd}`);
-         currentDate.setDate(currentDate.getDate() + 1);
-       }
+      const startDate = new Date(tanggal_mulai);
+      const endDate = new Date(tanggal_selesai);
+      const currentDate = new Date(startDate);
+      while (currentDate <= endDate) {
+        const yyyy = currentDate.getFullYear();
+        const mm = String(currentDate.getMonth() + 1).padStart(2, "0");
+        const dd = String(currentDate.getDate()).padStart(2, "0");
+        dateArray.push(`${yyyy}-${mm}-${dd}`);
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
     }
 
-    // 3. Update database (Hapus jadwal lama, masukkan jadwal cuti)
     if (dateArray.length > 0) {
-      await pool.query('BEGIN');
-      
+      const client = await pool.connect();
       try {
-        const placeholders = dateArray.map((_, i) => `$${i + 2}`).join(',');
+        await client.query("BEGIN");
+        const placeholders = dateArray.map((_, i) => `$${i + 2}`).join(",");
 
-        // a. Backup old shifts
-        const oldShiftsRes = await pool.query(`
-          SELECT tanggal, shift_id, assigned_by 
-          FROM karyawan_shift 
-          WHERE karyawan_id = $1 AND tanggal IN (${placeholders})
-        `, [karyawan_id, ...dateArray]);
-        
+        const oldShiftsRes = await client.query(
+          `SELECT LEFT(tanggal::text, 10) AS tanggal, shift_id, assigned_by
+           FROM karyawan_shift
+           WHERE karyawan_id = $1 AND LEFT(tanggal::text, 10) IN (${placeholders})`,
+          [karyawan_id, ...dateArray]
+        );
+
         if (oldShiftsRes.rows.length > 0 && cuti_id) {
-            await pool.query(`
-                UPDATE pengajuan_cuti 
-                SET backup_jadwal = $1 
-                WHERE id = $2
-            `, [JSON.stringify(oldShiftsRes.rows), cuti_id]);
+          await client.query(
+            `UPDATE pengajuan_cuti
+             SET backup_jadwal = $1
+             WHERE id = $2`,
+            [JSON.stringify(oldShiftsRes.rows), cuti_id]
+          );
         }
 
-        // b. Delete old shifts
-        await pool.query(`DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND tanggal IN (${placeholders})`, [karyawan_id, ...dateArray]);
+        await client.query(
+          `DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND LEFT(tanggal::text, 10) IN (${placeholders})`,
+          [karyawan_id, ...dateArray]
+        );
 
-        // c. Insert 'Cuti' shifts
         for (const tgl of dateArray) {
-          await pool.query(`
-            INSERT INTO karyawan_shift (karyawan_id, shift_id, tanggal, assigned_by)
-            VALUES ($1, $2, $3, NULL)
-          `, [karyawan_id, shiftCutiId, tgl]);
+          await client.query(
+            `INSERT INTO karyawan_shift (karyawan_id, shift_id, tanggal, assigned_by)
+             VALUES ($1, $2, $3, NULL)`,
+            [karyawan_id, shiftCutiId, tgl]
+          );
         }
 
-        await pool.query('COMMIT');
-        console.log(`Berhasil menginjeksi jadwal cuti untuk karyawan ${karyawan_id} pada tanggal ${dateArray.join(', ')}`);
+        await client.query("COMMIT");
       } catch (err) {
-        await pool.query('ROLLBACK');
+        await client.query("ROLLBACK");
         console.error("Gagal melakukan injeksi shift cuti dalam transaksi:", err);
+      } finally {
+        client.release();
       }
     }
   } catch (error) {

@@ -1,6 +1,6 @@
 # Standar Perhitungan Presensi & Rekapitulasi Kehadiran — Alice HRIS (RSU Avisena)
 
-Dokumen ini mendefinisikan aturan bisnis, formula matematis, klasifikasi status kehadiran harian, serta arsitektur *Single Source of Truth* untuk seluruh perhitungan presensi kehadiran pegawai pada sistem **Alice HRIS RSU Avisena**.
+Dokumen ini mendefinisikan aturan bisnis, variasi cuti (Tahunan & Cuti Khusus), formula matematis, klasifikasi status kehadiran harian, serta arsitektur *Single Source of Truth* untuk seluruh perhitungan presensi kehadiran pegawai pada sistem **Alice HRIS RSU Avisena**.
 
 ---
 
@@ -9,9 +9,12 @@ Dokumen ini mendefinisikan aturan bisnis, formula matematis, klasifikasi status 
 Seluruh perhitungan presensi dan persentase kehadiran terpusat pada satu modul kalkulasi utama agar angka yang tampil di seluruh halaman **100% konsisten dan tidak pernah berselisih**:
 
 - **Core Calculation Engine**: `src/app/lib/absensiRekap.ts` (`calculateAbsensiRekap`)
+- **Konstanta & Pemetaan Jenis Cuti**: `src/app/lib/cutiConstants.ts` (`CUTI_TYPE_CONFIGS`, `isCutiKhususType`)
+- **Injeksi Jadwal Shift Cuti**: `src/app/api/cuti/inject-shift.ts` (otomatis memetakan `Cuti` untuk Cuti Tahunan dan `Cuti Khusus` untuk seluruh variasi Cuti Khusus)
 - **Endpoint API Pengguna**:
-  1. `GET /api/absensi/rekap` — Melayani halaman **Rekapitulasi Kehadiran** (`/admin/kehadiran/rekap`).
-  2. `GET /api/absensi/dashboard` — Melayani **Dashboard Utama Awal Login** (`/admin` untuk HC Admin, Leader/Atasan, maupun Staf Mandiri) serta **Dashboard Kehadiran** (`/admin/kehadiran/dashboard`).
+  1. `GET /api/absensi/rekap` — Melayani halaman **Rekapitulasi Kehadiran Bulanan** (`/admin/kehadiran/rekap`).
+  2. `GET /api/absensi/harian` — Melayani halaman **Rekap Absensi Harian per Unit** (`/admin/kehadiran/harian`).
+  3. `GET /api/absensi/dashboard` — Melayani **Dashboard Utama Awal Login** (`/admin` untuk HC Admin, Leader/Atasan, maupun Staf Mandiri) serta **Dashboard Kehadiran** (`/admin/kehadiran/dashboard`).
 
 ---
 
@@ -28,73 +31,104 @@ Seluruh perhitungan presensi dan persentase kehadiran terpusat pada satu modul k
      - *Bulan Lalu (26–25)*: `26 Oktober 2026` s/d `25 November 2026`.
 3. **Batas Evaluasi Hari Berjalan (`dateStr <= todayStr`)**:
    - Perhitungan akumulasi hari kerja dan Alpha hanya mengevaluasi tanggal yang **telah berjalan hingga hari ini (`tanggal <= hari ini`)**.
-   - Tanggal masa depan (`tanggal > hari ini`) yang belum memiliki plot Cuti/Izin/Libur diberi status `"belum"` (*Belum Waktunya*) dan **tidak dimasukkan ke dalam penyebut** agar persentase kehadiran di awal periode cut-off tidak anjlok karena hari esok yang belum dijalani.
+   - Tanggal masa depan (`tanggal > hari ini`) yang belum memiliki plot Cuti/Cuti Khusus/Sakit/Izin/Libur diberi status `"belum"` (*Belum Waktunya*) dan **tidak dimasukkan ke dalam penyebut** agar persentase kehadiran di awal periode cut-off tidak turun karena hari esok yang belum dijalani.
 
 ---
 
-## 3. Klasifikasi Status Kehadiran Harian
+## 3. Kategori Cuti Tahunan vs Cuti Khusus (`My Activity`)
+
+Sistem memisahkan hak cuti pegawai menjadi dua kelompok besar yang terintegrasi dari form pengajuan mandiri (`/admin/my-activity`), persetujuan berjenjang (`Atasan -> SPV -> HC`), hingga injeksi otomatis ke tabel `karyawan_shift` dan papan **Plotting Shift** (`/admin/jadwal-kerja/plotting`):
+
+### 3.1. Cuti Tahunan (`Tahunan`)
+- Maksimal **4 hari kerja** dalam satu kali pengajuan mandiri.
+- **Memotong** saldo kuota cuti tahunan (`karyawan.sisa_cuti`) saat berstatus `Disetujui`.
+- Menginjeksi Master Shift **`Cuti`** ke jadwal pegawai dan tampil pada kolom **Cuti** di Plotting Shift.
+
+### 3.2. Cuti Khusus (`cuti_khusus`)
+- **Tidak memotong** saldo kuota cuti tahunan (`karyawan.sisa_cuti`).
+- **Tersinkronisasi dengan Plotting Shift & Jadwal Kerja**: Saat pegawai memilih tanggal mulai di kalender, sistem otomatis memilih sejumlah hari kerja efektif sesuai hak jenis cutinya dan **melewati hari Libur/Off jadwal pegawai** (contoh: jika mengambil Cuti Pernikahan 3 hari mulai hari Jumat sedangkan Sabtu & Minggu pada plotting shift/jadwal tetapnya adalah Libur, maka sisa 2 hari cuti otomatis dialihkan ke hari Senin dan Selasa).
+- Tersedia kolom upload **Lampiran Bukti Pendukung (Opsional)** (`pengajuan_cuti.lampiran_url`).
+- Saat berstatus `Disetujui`, sistem menginjeksi Master Shift **`Cuti Khusus`** hanya pada tanggal-tanggal efektif terpilih ke jadwal pegawai dan menampilkannya pada kolom tersendiri **Cuti Khusus** di Plotting Shift.
+- Daftar variasi **Cuti Khusus** resmi RSU Avisena:
+
+| No | Jenis Cuti Khusus | Kuota Hari Efektif | Keterangan Cakupan |
+| :-: | :--- | :-: | :--- |
+| 1 | **Cuti Pernikahan** | 3 Hari | Pernikahan karyawan yang bersangkutan |
+| 2 | **Cuti Pernikahan Anak** | 2 Hari | Pernikahan anak kandung/sah karyawan |
+| 3 | **Cuti Meninggal Keluarga Inti** | 2 Hari | Istri, suami, anak, orang tua, atau mertua meninggal dunia |
+| 4 | **Cuti Meninggal Saudara Kandung** | 1 Hari | Saudara kandung seibu dan/atau seayah meninggal dunia |
+| 5 | **Cuti Istri Melahirkan** | 2 Hari | Mendampingi istri sah melahirkan |
+| 6 | **Cuti Khitanan Anak** | 2 Hari | Acara khitanan anak karyawan |
+| 7 | **Cuti Pembaptisan Anak** | 2 Hari | Acara pembaptisan anak karyawan |
+
+---
+
+## 4. Klasifikasi Status Kehadiran Harian
 
 Untuk setiap pegawai aktif (`is_active = true AND tanggal_keluar IS NULL`) dan setiap tanggal dalam rentang evaluasi:
 
-1. **Cuti (`cuti`)**:
-   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"cuti"` (misal: *Cuti Tahunan*, *Cuti Melahirkan*).
-2. **Sakit (`sakit`)**:
+1. **Cuti Khusus (`cuti_khusus`)**:
+   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"cuti khusus"`. Diakui sebagai kehadiran positif (*excused*) dan dipisahkan dari Cuti Tahunan.
+2. **Cuti Tahunan (`cuti`)**:
+   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"cuti"` (selain `"cuti khusus"`). Diakui sebagai kehadiran positif (*excused*).
+3. **Sakit (`sakit`)**:
    - Pegawai memiliki plot jadwal/shift yang mengandung kata `"sakit"` (otomatis terplot saat pengajuan Surat Sakit). Diakui sebagai kehadiran positif (*excused*).
-3. **Izin (`izin`)**:
-   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"izin"` (selain `"sakit"`).
-3. **Hadir Tepat Waktu (`hadir`)**:
+4. **Izin (`izin`)**:
+   - Pegawai memiliki plot jadwal/shift yang mengandung kata `"izin"` (selain `"sakit"`). Diakui sebagai kehadiran positif (*excused*).
+5. **Hadir Tepat Waktu (`hadir`)**:
    - Terdapat catatan check-in pada tabel `absensi` di tanggal tersebut dengan `is_late = false`.
-4. **Hadir Terlambat (`telat`)**:
+6. **Hadir Terlambat (`telat`)**:
    - Terdapat catatan check-in pada tabel `absensi` di tanggal tersebut dengan `is_late = true`.
    - *Catatan:* Dalam variabel agregat `totalHadir`, nilai `totalHadir` merupakan gabungan **`Hadir Tepat Waktu + Hadir Terlambat`**, sedangkan `totalTepatWaktu = totalHadir - totalTelat`.
-5. **Libur / Day Off (`libur`)**:
-   - Pegawai memiliki plot shift yang mengandung kata `"libur"`, `"off"`, `"lepas"`, atau shift tanpa `jam_masuk`; **ATAU**
+7. **Libur / Day Off (`libur`)**:
+   - Pegawai memiliki plot shift yang mengandung kata `"libur"`, `"off"`, `"lepas"`, atau shift tanpa `jam_masuk` (selain Cuti, Cuti Khusus, Izin, dan Sakit); **ATAU**
    - Pegawai memiliki **Jadwal Tetap (*Non-Shift*)** yang terdaftar di `jadwal_kerja_detail` pada hari Sabtu/Minggu (`isWeekend`) dan tidak sedang dijadwalkan piket Sabtu.
-6. **Alpha / Tanpa Keterangan (`alpha`)**:
-   - Berlaku pada tanggal yang sudah berjalan (`tanggal <= hari ini`) apabila pegawai tidak sedang Cuti, tidak Izin/Sakit, tidak Libur resmi, dan tidak memiliki log presensi hadir:
+8. **Alpha / Tanpa Keterangan (`alpha`)**:
+   - Berlaku pada tanggal yang sudah berjalan (`tanggal <= hari ini`) apabila pegawai tidak sedang Cuti Tahunan, tidak Cuti Khusus, tidak Izin/Sakit, tidak Libur resmi, dan tidak memiliki log presensi hadir:
      - **Kasus 1 (Terplotting Shift tetapi Tidak Hadir)**: Pegawai memiliki jadwal shift aktif pada hari tersebut namun tidak melakukan presensi.
-     - **Kasus 2 (Tidak Terplotting Shift / `!adaShift`)**: Pegawai yang **belum/tidak terplotting jadwal shiftnya** pada tanggal `<= hari ini` dan tidak hadir **wajib dihitung sebagai Alpha** (`"Belum Diplot (Alpha)"`). Pegawai tanpa konfigurasi jadwal tetap maupun tanpa plotting shift tidak mendapatkan libur akhir pekan otomatis.
+     - **Kasus 2 (Tidak Terplotting Shift / `!adaShift`)**: Pegawai yang **belum/tidak terplotting jadwal shiftnya** pada tanggal `<= hari ini` dan tidak hadir **wajib dihitung sebagai Alpha** (`"Belum Diplot (Alpha)"`).
 
 ---
 
-## 4. Formula Matematis Persentase Kehadiran
+## 5. Formula Matematis Persentase Kehadiran
 
-### 4.1. Rumus Harian (1 Hari / Real-Time Hari Ini)
-Digunakan untuk menghitung rasio kehadiran harian pada kartu *Hadir Hari Ini* di `/admin/kehadiran/dashboard`:
+### 5.1. Rumus Harian (1 Hari / Real-Time Hari Ini & Rekap Harian per Unit)
+Digunakan pada **Rekap Absensi Harian (`/admin/kehadiran/harian`)** dan kartu *Hadir Hari Ini* di **Dashboard Kehadiran (`/admin/kehadiran/dashboard`)**:
 
-$$\text{Persentase Kehadiran Hari Ini (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Karyawan} - \text{Pegawai Libur / Day Off Hari Ini}}$$
+$$\text{Persentase Kehadiran Hari Ini (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti Tahunan} + \text{Cuti Khusus} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Karyawan} - \text{Pegawai Libur / Day Off Hari Ini}}$$
 
-### 4.2. Rumus Periode Cut-Off / Multi-Hari (Per Individu & Rata-Rata RS/Unit)
-Digunakan pada **Rekapitulasi Kehadiran (`/admin/kehadiran/rekap`)**, **Dashboard Utama Awal Login (`/admin`)**, dan **Gauge Kedisiplinan Bulanan (`/admin/kehadiran/dashboard`)** untuk seluruh hari yang telah dievaluasi (`tanggal <= hari ini`):
+### 5.2. Rumus Periode Cut-Off / Multi-Hari (Per Individu & Rata-Rata RS/Unit)
+Digunakan pada **Rekapitulasi Kehadiran Bulanan (`/admin/kehadiran/rekap`)**, **Dashboard Utama Awal Login (`/admin`)**, dan **Gauge Kedisiplinan Bulanan (`/admin/kehadiran/dashboard`)** untuk seluruh hari yang telah dievaluasi (`tanggal <= hari ini`):
 
-$$\text{Persentase Kehadiran (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
-
-Karena pada seluruh hari yang telah dievaluasi (`non-belum`), setiap hari pasti terklasifikasi ke dalam `{Tepat Waktu, Terlambat, Cuti, Izin, Sakit, Alpha, Libur}`, maka:
+$$\text{Persentase Kehadiran (\%)} = \frac{(\text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti Tahunan} + \text{Cuti Khusus} + \text{Izin} + \text{Sakit}) \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
 
 - **Pembilang (Kehadiran Positif)**:
-  $$\text{Pembilang} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit}$$
+  $$\text{Pembilang} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti Tahunan} + \text{Cuti Khusus} + \text{Izin} + \text{Sakit}$$
 - **Penyebut (Total Hari Kerja Wajib Non-Libur)**:
-  $$\text{Penyebut} = \text{Total Hari Evaluasi} - \text{Libur / Day Off} = \text{Hadir Tepat Waktu} + \text{Hadir Terlambat} + \text{Cuti} + \text{Izin} + \text{Sakit} + \text{Alpha}$$
+  $$\text{Penyebut} = \text{Total Hari Evaluasi} - \text{Libur / Day Off} = \text{Pembilang} + \text{Alpha}$$
 
-### 4.3. Rumus Persentase Cuti & Persentase Izin
+### 5.3. Rumus Persentase per Kategori (Cuti Tahunan, Cuti Khusus, Izin, Sakit)
 
-$$\text{Persentase Cuti (\%)} = \frac{\text{Total Hari Cuti} \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
+$$\text{Persentase Cuti Tahunan (\%)} = \frac{\text{Total Hari Cuti Tahunan} \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
+
+$$\text{Persentase Cuti Khusus (\%)} = \frac{\text{Total Hari Cuti Khusus} \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
 
 $$\text{Persentase Izin (\%)} = \frac{\text{Total Hari Izin} \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
 
+$$\text{Persentase Sakit (\%)} = \frac{\text{Total Hari Sakit} \times 100}{\text{Total Hari Evaluasi} - \text{Total Hari Libur / Day Off}}$$
+
 ---
 
-## 5. Standar Tampilan Kartu KPI Rekapitulasi Kehadiran (`/admin/kehadiran/rekap`)
+## 6. Standar Tampilan Kartu KPI & Kolom Tabel di Seluruh Modul
 
-Baris KPI Summary Ribbon pada halaman Rekapitulasi Kehadiran menampilkan **6 Card Sejajar** dengan tipografi angka `font-mono tabular-nums`:
-
-1. **Card 1 — Total Karyawan**: Jumlah total pegawai aktif dalam cakupan filter beserta total akumulasi hari hadir fisik.
-2. **Card 2 — Rata-Rata Kehadiran (Rate %)**: Persentase kehadiran hasil formula bagian 4.2 beserta rasio `Pembilang / Penyebut Hari Wajib`.
-3. **Card 3 — Tepat Waktu vs Telat (Pembanding Disiplin)**:
-   - Menampilkan 2 kotak pembanding berdampingan:
-     - **Hijau Emerald**: Jumlah **`User`** yang memiliki kehadiran tepat waktu beserta total frekuensi **`Xx Tepat`**.
-     - **Kuning Amber**: Jumlah **`User`** yang pernah terlambat beserta total frekuensi **`Yx Telat`**.
-   - Dilengkapi **Mini Progress Bar 2 Segmen** (Emerald vs Amber) untuk memperlihatkan perbandingan visual proporsi tepat waktu terhadap keterlambatan.
-4. **Card 4 — Total Alpha & Izin**: Total akumulasi hari Alpha, jumlah user yang memiliki Alpha, serta badge persentase dan jumlah hari Izin/Sakit.
-5. **Card 5 — Pegawai Cuti**: Jumlah user yang mengambil cuti, total hari cuti terpakai, serta badge persentase cuti.
-6. **Card 6 — Pegawai Libur**: Jumlah user yang memiliki jadwal libur serta total akumulasi hari plot libur/off.
+1. **Rekapitulasi Kehadiran Bulanan (`/admin/kehadiran/rekap`)**:
+   - Menampilkan **Grid 2 Baris × 4 Kartu (8 Card Sejajar)** dengan angka `font-mono tabular-nums`:
+     - *Baris 1*: `Total Karyawan`, `Rata-Rata Kehadiran (%)`, `Tepat Waktu vs Telat`, `Total Alpha & Izin`.
+     - *Baris 2*: `Cuti Tahunan`, **`Cuti Khusus`**, `Pegawai Sakit`, `Pegawai Libur`.
+   - Tabel Eksekutif, Heatmap Matriks, Modal Detail Harian, dan Ekspor Excel masing-masing menampilkan kolom/indikator terpisah untuk **Cuti Tahunan** (`Indigo`) dan **Cuti Khusus** (`Cyan`).
+2. **Rekap Absensi Harian (`/admin/kehadiran/harian`)**:
+   - Menampilkan **Grid 2 Baris** (`4 Kartu Utama` + `5 Kartu Status: Cuti Tahunan, Cuti Khusus, Izin, Sakit, Libur`), irisan Donut Chart **Cuti Khusus**, kolom tabel unit **Cuti Khusus**, filter daftar pegawai **Cuti Khusus**, dan kolom **Cuti Khusus** pada file Ekspor Excel Harian.
+3. **Dashboard Kehadiran (`/admin/kehadiran/dashboard`) & Dashboard Utama (`/admin`)**:
+   - Menampilkan kartu KPI tersendiri untuk **Cuti Khusus** (harian & akumulasi cut-off 26–25) serta segmen progress bar kehadiran harian.
+4. **Plotting Shift Karyawan (`/admin/jadwal-kerja/plotting`)**:
+   - Menampilkan **8 Kolom Kategori Shift**: `Pagi`, `Middle`, `Siang`, `Malam`, `Libur`, `Cuti`, **`Cuti Khusus`** (read-only otomatis dari persetujuan cuti khusus), dan `Sakit` (read-only otomatis dari surat sakit).

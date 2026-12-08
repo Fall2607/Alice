@@ -60,6 +60,7 @@ interface AbsensiDashboardStats {
   tepatWaktuHariIni?: number;
   terlambatHariIni: number;
   cutiHariIni?: number;
+  cutiKhususHariIni?: number;
   izinHariIni?: number;
   sakitHariIni?: number;
   liburHariIni?: number;
@@ -67,6 +68,7 @@ interface AbsensiDashboardStats {
   kehadiranHariIniRate?: number;
   kehadiranBulanIni: number;
   cutiRateBulanIni?: number;
+  cutiKhususRateBulanIni?: number;
   izinRateBulanIni?: number;
   sakitRateBulanIni?: number;
   totalDinasAktif?: number;
@@ -75,6 +77,7 @@ interface AbsensiDashboardStats {
   totalTelatCutOff?: number;
   totalAlphaCutOff?: number;
   totalCutiCutOff?: number;
+  totalCutiKhususCutOff?: number;
   totalIzinCutOff?: number;
   totalSakitCutOff?: number;
   totalLiburCutOff?: number;
@@ -85,11 +88,13 @@ interface AbsensiDashboardStats {
     alpha: number;
     libur: number;
     cuti: number;
+    cutiKhusus?: number;
     izin: number;
     sakit?: number;
     hariWajibNonLibur: number;
     kehadiranRate: number;
     cutiRate: number;
+    cutiKhususRate?: number;
     izinRate: number;
     sakitRate?: number;
   } | null;
@@ -481,6 +486,7 @@ export default function DashboardAdminPage() {
         onTime: stats.personalRekap.tepatWaktu,
         late: stats.personalRekap.telat,
         cuti: stats.personalRekap.cuti,
+        cutiKhusus: stats.personalRekap.cutiKhusus ?? 0,
         izin: stats.personalRekap.izin,
         sakit: stats.personalRekap.sakit ?? 0,
         alpha: stats.personalRekap.alpha,
@@ -1225,7 +1231,7 @@ export default function DashboardAdminPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between">
                           <h4 className="text-xs font-bold text-slate-800 group-hover:text-emerald-600 transition-colors">
-                            Formulir Cuti Tahunan
+                            Formulir Pengajuan Cuti
                           </h4>
                           <ChevronRight
                             size={14}
@@ -1233,7 +1239,7 @@ export default function DashboardAdminPage() {
                           />
                         </div>
                         <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                          Ajukan permohonan cuti tahunan, izin sakit, atau dispensasi kerja dengan batas maksimal 4 hari kerja.
+                          Ajukan permohonan cuti tahunan maupun cuti khusus pegawai secara mandiri.
                         </p>
                       </div>
                     </Link>
@@ -1434,7 +1440,7 @@ export default function DashboardAdminPage() {
                           : `Monitoring Kehadiran Tim ${karyawanProfile?.nama_departemen || "Unit"} Hari Ini`}
                       </h3>
                       <p className="text-xs text-slate-500 font-medium mt-0.5">
-                        Rata-rata kehadiran cut-off 26–25: (Tepat Waktu + Terlambat + Cuti + Izin + Sakit) / (Hari Kerja - Libur)
+                        Rata-rata kehadiran cut-off 26–25: (Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) / (Hari Kerja - Libur)
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
@@ -1457,6 +1463,10 @@ export default function DashboardAdminPage() {
                         <span>•</span>
                         <span>
                           Cuti: <strong className="text-indigo-600">{stats.cutiRateBulanIni ?? 0}%</strong>
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Cuti Khusus: <strong className="text-cyan-600">{stats.cutiKhususRateBulanIni ?? 0}%</strong>
                         </span>
                         <span>•</span>
                         <span>
@@ -1494,6 +1504,26 @@ export default function DashboardAdminPage() {
                       <div
                         style={{
                           width: `${stats.totalKaryawan > 0
+                              ? (((stats.cutiHariIni ?? 0) + (stats.sakitHariIni ?? 0) + (stats.izinHariIni ?? 0)) / stats.totalKaryawan) * 100
+                              : 0
+                            }%`,
+                        }}
+                        className="bg-indigo-500 h-full transition-all duration-500"
+                        title="Cuti Tahunan / Izin / Sakit"
+                      ></div>
+                      <div
+                        style={{
+                          width: `${stats.totalKaryawan > 0
+                              ? ((stats.cutiKhususHariIni ?? 0) / stats.totalKaryawan) * 100
+                              : 0
+                            }%`,
+                        }}
+                        className="bg-cyan-500 h-full transition-all duration-500"
+                        title="Cuti Khusus"
+                      ></div>
+                      <div
+                        style={{
+                          width: `${stats.totalKaryawan > 0
                               ? (stats.alphaHariIni / stats.totalKaryawan) * 100
                               : 0
                             }%`,
@@ -1503,7 +1533,7 @@ export default function DashboardAdminPage() {
                       ></div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-center">
                       <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/50">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                           Tepat Waktu
@@ -1522,9 +1552,27 @@ export default function DashboardAdminPage() {
                         </p>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-slate-100/70 border border-slate-200/60">
+                      <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200/50">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                          Cuti / Sakit
+                        </p>
+                        <p className="text-lg font-black text-indigo-800 font-mono tabular-nums mt-0.5">
+                          {(stats.cutiHariIni ?? 0) + (stats.sakitHariIni ?? 0) + (stats.izinHariIni ?? 0)}
+                        </p>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-cyan-50/70 border border-cyan-200/60">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">
+                          Cuti Khusus
+                        </p>
+                        <p className="text-lg font-black text-cyan-800 font-mono tabular-nums mt-0.5">
+                          {stats.cutiKhususHariIni ?? 0}
+                        </p>
+                      </div>
+
+                      <div className="col-span-2 sm:col-span-1 p-2.5 rounded-xl bg-slate-100/70 border border-slate-200/60">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                          Belum Hadir / Libur
+                          Belum Hadir
                         </p>
                         <p className="text-lg font-black text-slate-700 font-mono tabular-nums mt-0.5">
                           {Math.max(0, stats.alphaHariIni)}

@@ -240,8 +240,8 @@ export async function POST(request: NextRequest) {
         if (cuti.jenis_cuti === 'Tahunan') {
           await pool.query(`UPDATE karyawan SET sisa_cuti = sisa_cuti - $1 WHERE id = $2`, [cuti.jumlah_hari, cuti.karyawan_id]);
         }
-        // Inject ke jadwal shift cuti
-        await injectCutiToShift(cuti.id, cuti.karyawan_id, cuti.tanggal_mulai, cuti.tanggal_selesai, approver_id, cuti.alasan);
+        // Inject ke jadwal shift cuti (Cuti Tahunan atau Cuti Khusus)
+        await injectCutiToShift(cuti.id, cuti.karyawan_id, cuti.tanggal_mulai, cuti.tanggal_selesai, approver_id, cuti.alasan, cuti.jenis_cuti);
       }
 
       // Notifikasi email ke pemohon cuti jika berstatus akhir (Disetujui / Ditolak)

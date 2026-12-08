@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import { sendCutiMagicLink } from "@/app/lib/email";
+import { getCutiTypeConfig, isCutiKhususType } from "@/app/lib/cutiConstants";
 import crypto from "crypto";
 
 export const dynamic = 'force-dynamic';
@@ -8,10 +9,20 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   try {
     const data = await request.json();
-    const { karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, keterangan } = data;
+    const { karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, keterangan, lampiran_url } = data;
 
-    if (jumlah_hari > 4) {
-      return NextResponse.json({ message: "Pengajuan cuti tidak dapat melebihi 4 hari." }, { status: 400 });
+    const cutiConfig = getCutiTypeConfig(jenis_cuti);
+    const isKhusus = isCutiKhususType(jenis_cuti);
+
+    if (isKhusus && cutiConfig.quotaCalendarDays && jumlah_hari > cutiConfig.quotaCalendarDays) {
+      return NextResponse.json(
+        { message: `Pengajuan ${cutiConfig.shortLabel} maksimal ${cutiConfig.quotaCalendarDays} hari kalender.` },
+        { status: 400 }
+      );
+    }
+
+    if (!isKhusus && jumlah_hari > 4) {
+      return NextResponse.json({ message: "Pengajuan cuti tahunan tidak dapat melebihi 4 hari." }, { status: 400 });
     }
 
     // Ambil atasan_id (kita gunakan kolom atasan_id jika ada, jika tidak ada, top level)
@@ -32,14 +43,13 @@ export async function POST(request: NextRequest) {
     const magicToken = crypto.randomBytes(32).toString('hex');
 
     const insertQuery = `
-      INSERT INTO pengajuan_cuti (karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, alasan, status, magic_token, tanggal_pengajuan)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_DATE)
+      INSERT INTO pengajuan_cuti (karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, alasan, status, magic_token, tanggal_pengajuan, lampiran_url)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_DATE, $10)
       RETURNING *;
     `;
 
-    // Note: Kita menggabungkan alasan ke kolom 'alasan'.
     const result = await pool.query(insertQuery, [
-      karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, keterangan, statusAwal, magicToken
+      karyawan_id, jenis_cuti, tanggal_mulai, tanggal_selesai, tanggal_kembali, jumlah_hari, keterangan, statusAwal, magicToken, lampiran_url || null
     ]);
 
     // Kirim Email Magic Link

@@ -16,6 +16,8 @@ const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu
 
 function getShiftCategory(nama_shift: string): string {
   const name = nama_shift.toLowerCase();
+  if (name.includes("sakit")) return "Sakit";
+  if (name.includes("cuti khusus")) return "Cuti Khusus";
   if (name.includes("cuti") || name.includes("izin")) return "Cuti";
   if (name.includes("libur") || name.includes("lepas") || name.includes("off")) return "Libur";
   if (name.includes("malam")) return "Malam";

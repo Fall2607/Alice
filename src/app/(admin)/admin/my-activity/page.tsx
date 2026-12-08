@@ -114,7 +114,7 @@ export default function SelfServicePage() {
             <span className="whitespace-nowrap">Tukar Shift</span>
           </button>
 
-          {/* Tab 3: Cuti Tahunan */}
+          {/* Tab 3: Pengajuan Cuti */}
           <button
             onClick={() => setActiveTab("cuti")}
             className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-all min-h-[44px] border active:scale-[0.98] ${
@@ -132,7 +132,7 @@ export default function SelfServicePage() {
             >
               <CalendarDays size={15} />
             </div>
-            <span className="whitespace-nowrap">Cuti Tahunan</span>
+            <span className="whitespace-nowrap">Pengajuan Cuti</span>
           </button>
 
           {/* Tab 4: Kerja Lembur */}

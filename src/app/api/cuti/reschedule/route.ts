@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import { sendCutiMagicLink } from "@/app/lib/email";
+import { getAllCutiShiftIds } from "../inject-shift";
 import crypto from "crypto";
 
 export async function POST(req: NextRequest) {
@@ -34,12 +35,11 @@ export async function POST(req: NextRequest) {
 
     await pool.query('BEGIN');
     try {
-      // 1. Dapatkan shift 'Cuti' id
-      const shiftRes = await pool.query(`SELECT id FROM shift WHERE nama_shift ILIKE 'Cuti' LIMIT 1`);
-      const shiftCutiId = shiftRes.rows.length > 0 ? shiftRes.rows[0].id : null;
+      // 1. Dapatkan daftar shift 'Cuti' & 'Cuti Khusus'
+      const cutiShiftIds = await getAllCutiShiftIds();
 
-      // 2. Selalu Hapus Shift 'Cuti' di rentang tanggal lama, terlepas ada backup atau tidak (agar tidak stuck)
-      if (shiftCutiId) {
+      // 2. Selalu Hapus Shift 'Cuti' / 'Cuti Khusus' di rentang tanggal lama, terlepas ada backup atau tidak
+      if (cutiShiftIds.length > 0) {
           let dateArray = [];
           const datesMatch = cuti.old_alasan?.match(/\[DATES:\s*([^\]]+)\]/);
           if (datesMatch) {
@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
           if (dateArray.length > 0) {
               const placeholders = dateArray.map((_: any, i: number) => `$${i + 3}`).join(',');
               await pool.query(
-                  `DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND shift_id = $2 AND tanggal IN (${placeholders})`, 
-                  [karyawan_id, shiftCutiId, ...dateArray]
+                  `DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND shift_id = ANY($2::int[]) AND LEFT(tanggal::text, 10) IN (${placeholders})`, 
+                  [karyawan_id, cutiShiftIds, ...dateArray]
               );
           }
       }

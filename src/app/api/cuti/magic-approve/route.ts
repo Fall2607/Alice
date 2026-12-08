@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
 import crypto from "crypto";
 import { sendCutiMagicLink, sendCutiStatusEmail } from "@/app/lib/email";
-import { injectCutiToShift } from "../inject-shift";
+import { getAllCutiShiftIds, injectCutiToShift } from "../inject-shift";
 
 export const dynamic = 'force-dynamic';
 
@@ -65,10 +65,9 @@ export async function GET(request: NextRequest) {
             params = [cuti.id];
             message = `Permohonan pembatalan cuti ${cuti.nama_lengkap} berhasil DISETUJUI. Cuti telah dibatalkan.`;
             
-            // Selalu hapus shift Cuti di rentang tanggal cuti yang dibatalkan terlepas ada backup atau tidak
-            const shiftRes = await pool.query(`SELECT id FROM shift WHERE nama_shift ILIKE 'Cuti' LIMIT 1`);
-            const shiftCutiId = shiftRes.rows.length > 0 ? shiftRes.rows[0].id : null;
-            if (shiftCutiId) {
+            // Selalu hapus shift Cuti / Cuti Khusus di rentang tanggal cuti yang dibatalkan terlepas ada backup atau tidak
+            const cutiShiftIds = await getAllCutiShiftIds();
+            if (cutiShiftIds.length > 0) {
                 let dateArray = [];
                 const datesMatch = cuti.alasan?.match(/\[DATES:\s*([^\]]+)\]/);
                 if (datesMatch) {
@@ -88,8 +87,8 @@ export async function GET(request: NextRequest) {
                 if (dateArray.length > 0) {
                     const placeholders = dateArray.map((_: any, i: number) => `$${i + 3}`).join(',');
                     await pool.query(
-                        `DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND shift_id = $2 AND tanggal IN (${placeholders})`, 
-                        [cuti.karyawan_id, shiftCutiId, ...dateArray]
+                        `DELETE FROM karyawan_shift WHERE karyawan_id = $1 AND shift_id = ANY($2::int[]) AND LEFT(tanggal::text, 10) IN (${placeholders})`, 
+                        [cuti.karyawan_id, cutiShiftIds, ...dateArray]
                     );
                 }
             }
@@ -243,8 +242,8 @@ export async function GET(request: NextRequest) {
           await pool.query(`UPDATE karyawan SET sisa_cuti = sisa_cuti - $1 WHERE id = $2`, [cuti.jumlah_hari, cuti.karyawan_id]);
         }
         
-        // INJECT JADWAL CUTI
-        await injectCutiToShift(cuti.id, cuti.karyawan_id, cuti.tanggal_mulai, cuti.tanggal_selesai, cuti.atasan_id || cuti.karyawan_id, cuti.alasan);
+        // INJECT JADWAL CUTI (TAHUNAN ATAU KHUSUS)
+        await injectCutiToShift(cuti.id, cuti.karyawan_id, cuti.tanggal_mulai, cuti.tanggal_selesai, cuti.atasan_id || cuti.karyawan_id, cuti.alasan, cuti.jenis_cuti);
       }
 
       // KIRIM EMAIL NOTIFIKASI KE KARYAWAN

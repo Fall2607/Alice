@@ -51,6 +51,7 @@ interface DailyRecapResponse {
     readonly totalAlpha: number;
     readonly totalLibur: number;
     readonly totalCuti: number;
+    readonly totalCutiKhusus: number;
     readonly totalIzin: number;
     readonly totalSakit: number;
     readonly persenKehadiran: number;
@@ -95,6 +96,8 @@ function getStatusBadgeClass(status: string): string {
       return "bg-amber-100 text-amber-800 border-amber-200";
     case "cuti":
       return "bg-indigo-100 text-indigo-800 border-indigo-200";
+    case "cuti_khusus":
+      return "bg-cyan-100 text-cyan-800 border-cyan-200";
     case "izin":
       return "bg-sky-100 text-sky-800 border-sky-200";
     case "sakit":
@@ -231,6 +234,7 @@ export default function RekapHarianPage() {
         totalAlpha: activeUnitRow.totalAlpha,
         totalLibur: activeUnitRow.totalLibur,
         totalCuti: activeUnitRow.totalCuti,
+        totalCutiKhusus: activeUnitRow.totalCutiKhusus,
         totalIzin: activeUnitRow.totalIzin,
         totalSakit: activeUnitRow.totalSakit,
         persenKehadiran: activeUnitRow.persenKehadiran,
@@ -249,12 +253,13 @@ export default function RekapHarianPage() {
     return [...filteredRows].sort((a, b) => b.persenAlpha - a.persenAlpha);
   }, [filteredRows]);
 
-  // Kalkulasi Donut SVG (Overall Hadir, Cuti, Izin, Sakit, Alpha)
+  // Kalkulasi Donut SVG (Overall Hadir, Cuti Tahunan, Cuti Khusus, Izin, Sakit, Alpha)
   const donutSegments = useMemo(() => {
     const segments: readonly OverallChartSegment[] = displayTotals
       ? [
           { key: "hadir", label: "Hadir", count: displayTotals.totalHadir, color: "#10b981" },
-          { key: "cuti", label: "Cuti", count: displayTotals.totalCuti, color: "#6366f1" },
+          { key: "cuti", label: "Cuti Tahunan", count: displayTotals.totalCuti, color: "#6366f1" },
+          { key: "cuti_khusus", label: "Cuti Khusus", count: displayTotals.totalCutiKhusus, color: "#06b6d4" },
           { key: "izin", label: "Izin", count: displayTotals.totalIzin, color: "#0ea5e9" },
           { key: "sakit", label: "Sakit", count: displayTotals.totalSakit, color: "#14b8a6" },
           { key: "alpha", label: "Alpha", count: displayTotals.totalAlpha, color: "#f43f5e" },
@@ -292,8 +297,8 @@ export default function RekapHarianPage() {
     });
     const ws = wb.addWorksheet(sheetTitle);
 
-    // Banner Judul A1:M2
-    ws.mergeCells("A1:M2");
+    // Banner Judul A1:N2
+    ws.mergeCells("A1:N2");
     const banner = ws.getCell("A1");
     banner.value = `PERIODE ${formatTanggalIndonesia(data.date).toUpperCase()}`;
     banner.font = { bold: true, size: 13, color: { argb: "FFFFFFFF" } };
@@ -312,7 +317,8 @@ export default function RekapHarianPage() {
       "Total Terlambat",
       "Total Alpa",
       "Libur",
-      "Total Cuti",
+      "Cuti Tahunan",
+      "Cuti Khusus",
       "Total Izin",
       "Total Sakit",
       "% Kehadiran",
@@ -351,24 +357,25 @@ export default function RekapHarianPage() {
       excelRow.getCell(6).value = row.totalAlpha;
       excelRow.getCell(7).value = row.totalLibur;
       excelRow.getCell(8).value = row.totalCuti;
-      excelRow.getCell(9).value = row.totalIzin;
-      excelRow.getCell(10).value = row.totalSakit;
+      excelRow.getCell(9).value = row.totalCutiKhusus;
+      excelRow.getCell(10).value = row.totalIzin;
+      excelRow.getCell(11).value = row.totalSakit;
 
       // Formula persentase konsisten dengan Google Sheet & Alice HRIS
-      excelRow.getCell(11).value = {
-        formula: `IF((C${rNum}-G${rNum})>0, MIN((D${rNum}+H${rNum}+I${rNum}+J${rNum})/(C${rNum}-G${rNum}), 1), 1)`,
+      excelRow.getCell(12).value = {
+        formula: `IF((C${rNum}-G${rNum})>0, MIN((D${rNum}+H${rNum}+I${rNum}+J${rNum}+K${rNum})/(C${rNum}-G${rNum}), 1), 1)`,
         result: row.persenKehadiran / 100,
       };
-      excelRow.getCell(12).value = {
+      excelRow.getCell(13).value = {
         formula: `IF(C${rNum}>0, E${rNum}/C${rNum}, 0)`,
         result: row.persenKeterlambatan / 100,
       };
-      excelRow.getCell(13).value = {
+      excelRow.getCell(14).value = {
         formula: `IF(C${rNum}>0, F${rNum}/C${rNum}, 0)`,
         result: row.persenAlpha / 100,
       };
 
-      for (let c = 1; c <= 13; c++) {
+      for (let c = 1; c <= 14; c++) {
         const cell = excelRow.getCell(c);
         cell.font = { size: 10 };
         cell.alignment = { horizontal: c === 2 ? "left" : "center", vertical: "middle" };
@@ -378,7 +385,7 @@ export default function RekapHarianPage() {
           left: { style: "thin", color: { argb: "FFE2E8F0" } },
           right: { style: "thin", color: { argb: "FFE2E8F0" } },
         };
-        if (c >= 11) cell.numFmt = "0.0%";
+        if (c >= 12) cell.numFmt = "0.0%";
       }
     });
 
@@ -386,26 +393,26 @@ export default function RekapHarianPage() {
     const totalRowNum = endDataRow + 1;
     const totalRow = ws.getRow(totalRowNum);
     totalRow.getCell(2).value = "TOTAL KARYAWAN";
-    for (let c = 3; c <= 10; c++) {
+    for (let c = 3; c <= 11; c++) {
       const colLetter = String.fromCharCode(64 + c);
       totalRow.getCell(c).value = {
         formula: `SUM(${colLetter}${startDataRow}:${colLetter}${endDataRow})`,
       };
     }
-    totalRow.getCell(11).value = {
-      formula: `IF((C${totalRowNum}-G${totalRowNum})>0, MIN((D${totalRowNum}+H${totalRowNum}+I${totalRowNum}+J${totalRowNum})/(C${totalRowNum}-G${totalRowNum}), 1), 1)`,
+    totalRow.getCell(12).value = {
+      formula: `IF((C${totalRowNum}-G${totalRowNum})>0, MIN((D${totalRowNum}+H${totalRowNum}+I${totalRowNum}+J${totalRowNum}+K${totalRowNum})/(C${totalRowNum}-G${totalRowNum}), 1), 1)`,
       result: data.totals.persenKehadiran / 100,
     };
-    totalRow.getCell(12).value = {
+    totalRow.getCell(13).value = {
       formula: `IF(C${totalRowNum}>0, E${totalRowNum}/C${totalRowNum}, 0)`,
       result: data.totals.persenKeterlambatan / 100,
     };
-    totalRow.getCell(13).value = {
+    totalRow.getCell(14).value = {
       formula: `IF(C${totalRowNum}>0, F${totalRowNum}/C${totalRowNum}, 0)`,
       result: data.totals.persenAlpha / 100,
     };
 
-    for (let c = 1; c <= 13; c++) {
+    for (let c = 1; c <= 14; c++) {
       const cell = totalRow.getCell(c);
       cell.font = { bold: true, size: 10 };
       cell.fill = {
@@ -414,13 +421,13 @@ export default function RekapHarianPage() {
         fgColor: { argb: "FFF1F5F9" },
       };
       cell.alignment = { horizontal: c === 2 ? "left" : "center", vertical: "middle" };
-      if (c >= 11) cell.numFmt = "0.0%";
+      if (c >= 12) cell.numFmt = "0.0%";
     }
 
-    // Ringkasan Status (O2:P8) seperti sheet 30 Nov 2026
-    ws.getCell("O2").value = "Status";
-    ws.getCell("P2").value = "Jumlah";
-    ["O2", "P2"].forEach((addr) => {
+    // Ringkasan Status (P2:Q9)
+    ws.getCell("P2").value = "Status";
+    ws.getCell("Q2").value = "Jumlah";
+    ["P2", "Q2"].forEach((addr) => {
       const cell = ws.getCell(addr);
       cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF05445E" } };
@@ -429,19 +436,20 @@ export default function RekapHarianPage() {
 
     const statusSummaryRows = [
       { label: "Hadir", formula: `D${totalRowNum}`, val: data.totals.totalHadir },
-      { label: "Cuti", formula: `H${totalRowNum}`, val: data.totals.totalCuti },
-      { label: "Izin", formula: `I${totalRowNum}`, val: data.totals.totalIzin },
-      { label: "Sakit", formula: `J${totalRowNum}`, val: data.totals.totalSakit },
+      { label: "Cuti Tahunan", formula: `H${totalRowNum}`, val: data.totals.totalCuti },
+      { label: "Cuti Khusus", formula: `I${totalRowNum}`, val: data.totals.totalCutiKhusus },
+      { label: "Izin", formula: `J${totalRowNum}`, val: data.totals.totalIzin },
+      { label: "Sakit", formula: `K${totalRowNum}`, val: data.totals.totalSakit },
       { label: "Alpa", formula: `F${totalRowNum}`, val: data.totals.totalAlpha },
       { label: "Libur", formula: `G${totalRowNum}`, val: data.totals.totalLibur },
     ];
     statusSummaryRows.forEach((s, i) => {
       const r = 3 + i;
-      ws.getCell(`O${r}`).value = s.label;
-      ws.getCell(`P${r}`).value = { formula: s.formula, result: s.val };
-      ws.getCell(`O${r}`).font = { bold: true, size: 10 };
+      ws.getCell(`P${r}`).value = s.label;
+      ws.getCell(`Q${r}`).value = { formula: s.formula, result: s.val };
       ws.getCell(`P${r}`).font = { bold: true, size: 10 };
-      ws.getCell(`P${r}`).alignment = { horizontal: "center" };
+      ws.getCell(`Q${r}`).font = { bold: true, size: 10 };
+      ws.getCell(`Q${r}`).alignment = { horizontal: "center" };
     });
 
     ws.columns = [
@@ -452,7 +460,8 @@ export default function RekapHarianPage() {
       { width: 15 },
       { width: 13 },
       { width: 11 },
-      { width: 12 },
+      { width: 14 },
+      { width: 14 },
       { width: 12 },
       { width: 12 },
       { width: 14 },
@@ -651,11 +660,11 @@ export default function RekapHarianPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
           <div className="gsap-daily-kpi bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Cuti
+                Cuti Tahunan
               </p>
               <p className="text-xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
                 {totals?.totalCuti ?? 0}{" "}
@@ -664,6 +673,21 @@ export default function RekapHarianPage() {
             </div>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
               <Palmtree size={20} />
+            </div>
+          </div>
+
+          <div className="gsap-daily-kpi bg-white border border-cyan-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">
+                Cuti Khusus
+              </p>
+              <p className="text-xl font-black text-cyan-700 font-mono tabular-nums mt-0.5">
+                {totals?.totalCutiKhusus ?? 0}{" "}
+                <span className="text-xs font-sans font-semibold text-slate-400">Pegawai</span>
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center shrink-0">
+              <Calendar size={20} />
             </div>
           </div>
 
@@ -697,17 +721,17 @@ export default function RekapHarianPage() {
             </div>
           </div>
 
-          <div className="gsap-daily-kpi bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+          <div className="gsap-daily-kpi col-span-2 sm:col-span-1 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Libur / Off
               </p>
-              <p className="text-xl font-black text-cyan-600 font-mono tabular-nums mt-0.5">
+              <p className="text-xl font-black text-slate-600 font-mono tabular-nums mt-0.5">
                 {totals?.totalLibur ?? 0}{" "}
                 <span className="text-xs font-sans font-semibold text-slate-400">Pegawai</span>
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
               <Coffee size={20} />
             </div>
           </div>
@@ -814,7 +838,7 @@ export default function RekapHarianPage() {
                 <span>Persentase Kehadiran per Unit (Tertinggi)</span>
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Rumus: (Hadir + Cuti + Izin + Sakit) / (Jumlah Karyawan - Libur)
+                Rumus: (Hadir + Cuti Tahunan + Cuti Khusus + Izin + Sakit) / (Jumlah Karyawan - Libur)
               </p>
             </div>
             <span className="badge badge-sm bg-emerald-50 text-emerald-700 border-emerald-200 font-bold">
@@ -839,7 +863,7 @@ export default function RekapHarianPage() {
                     <span className="font-mono tabular-nums font-black text-emerald-700">
                       {unit.persenKehadiran}%{" "}
                       <span className="text-[10px] font-semibold text-slate-400">
-                        ({unit.totalHadir + unit.totalCuti + unit.totalIzin + unit.totalSakit}/
+                        ({unit.totalHadir + unit.totalCuti + unit.totalCutiKhusus + unit.totalIzin + unit.totalSakit}/
                         {Math.max(0, unit.jumlahKaryawan - unit.totalLibur)})
                       </span>
                     </span>
@@ -951,7 +975,8 @@ export default function RekapHarianPage() {
                   { key: "all", label: "Semua" },
                   { key: "hadir", label: "Hadir" },
                   { key: "telat", label: "Telat" },
-                  { key: "cuti", label: "Cuti" },
+                  { key: "cuti", label: "Cuti Tahunan" },
+                  { key: "cuti_khusus", label: "Cuti Khusus" },
                   { key: "izin", label: "Izin" },
                   { key: "sakit", label: "Sakit" },
                   { key: "alpha", label: "Alpha" },
@@ -1010,7 +1035,7 @@ export default function RekapHarianPage() {
                             emp.status
                           )}`}
                         >
-                          {emp.status}
+                          {emp.status === "cuti_khusus" ? "cuti khusus" : emp.status}
                         </span>
                       </td>
                     </tr>
@@ -1041,6 +1066,7 @@ export default function RekapHarianPage() {
                   <th className="py-3.5 px-3 text-center">Alpha</th>
                   <th className="py-3.5 px-3 text-center">Libur</th>
                   <th className="py-3.5 px-3 text-center">Cuti</th>
+                  <th className="py-3.5 px-3 text-center">Cuti Khusus</th>
                   <th className="py-3.5 px-3 text-center">Izin</th>
                   <th className="py-3.5 px-3 text-center">Sakit</th>
                   <th className="py-3.5 px-3 text-center">% Kehadiran</th>
@@ -1051,14 +1077,14 @@ export default function RekapHarianPage() {
               <tbody className="divide-y divide-slate-200 text-xs">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={13} className="py-12 text-center text-slate-500">
+                    <td colSpan={14} className="py-12 text-center text-slate-500">
                       <Loader2 size={22} className="animate-spin mx-auto text-[#0173b6] mb-2" />
                       Menghitung data presensi harian...
                     </td>
                   </tr>
                 ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="py-12 text-center text-slate-400 font-semibold">
+                    <td colSpan={14} className="py-12 text-center text-slate-400 font-semibold">
                       Tidak ada data unit pada tanggal ini.
                     </td>
                   </tr>
@@ -1095,6 +1121,9 @@ export default function RekapHarianPage() {
                       </td>
                       <td className="py-3 px-3 text-center font-mono tabular-nums font-bold text-indigo-700">
                         {row.totalCuti}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono tabular-nums font-bold text-cyan-700">
+                        {row.totalCutiKhusus}
                       </td>
                       <td className="py-3 px-3 text-center font-mono tabular-nums font-bold text-sky-700">
                         {row.totalIzin}
@@ -1135,6 +1164,9 @@ export default function RekapHarianPage() {
                     <td className="py-3.5 px-3 text-center">{totals.totalLibur}</td>
                     <td className="py-3.5 px-3 text-center text-indigo-700">
                       {totals.totalCuti}
+                    </td>
+                    <td className="py-3.5 px-3 text-center text-cyan-700">
+                      {totals.totalCutiKhusus}
                     </td>
                     <td className="py-3.5 px-3 text-center text-sky-700">
                       {totals.totalIzin}
@@ -1187,7 +1219,8 @@ export default function RekapHarianPage() {
                 { key: "all", label: "Semua" },
                 { key: "hadir", label: "Hadir" },
                 { key: "telat", label: "Telat" },
-                { key: "cuti", label: "Cuti" },
+                { key: "cuti", label: "Cuti Tahunan" },
+                { key: "cuti_khusus", label: "Cuti Khusus" },
                 { key: "izin", label: "Izin" },
                 { key: "sakit", label: "Sakit" },
                 { key: "alpha", label: "Alpha" },
@@ -1241,7 +1274,7 @@ export default function RekapHarianPage() {
                             emp.status
                           )}`}
                         >
-                          {emp.status}
+                          {emp.status === "cuti_khusus" ? "cuti khusus" : emp.status}
                         </span>
                       </td>
                     </tr>

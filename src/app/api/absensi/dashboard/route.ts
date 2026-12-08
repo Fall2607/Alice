@@ -63,6 +63,7 @@ export async function GET(request: NextRequest) {
         const hadirPlusCutiIzinSakit =
           foundPersonal.rekap.hadir +
           foundPersonal.rekap.cuti +
+          foundPersonal.rekap.cutiKhusus +
           foundPersonal.rekap.izin +
           foundPersonal.rekap.sakit;
         const hariWajibNonLibur = hadirPlusCutiIzinSakit + foundPersonal.rekap.alpha;
@@ -73,11 +74,13 @@ export async function GET(request: NextRequest) {
           alpha: foundPersonal.rekap.alpha,
           libur: foundPersonal.rekap.libur,
           cuti: foundPersonal.rekap.cuti,
+          cutiKhusus: foundPersonal.rekap.cutiKhusus,
           izin: foundPersonal.rekap.izin,
           sakit: foundPersonal.rekap.sakit,
           hariWajibNonLibur,
           kehadiranRate: foundPersonal.rates.kehadiranFisik,
           cutiRate: foundPersonal.rates.cutiRate,
+          cutiKhususRate: foundPersonal.rates.cutiKhususRate,
           izinRate: foundPersonal.rates.izinRate,
           sakitRate: foundPersonal.rates.sakitRate,
         };
@@ -93,6 +96,7 @@ export async function GET(request: NextRequest) {
         tepatWaktuHariIni: 0,
         terlambatHariIni: 0,
         cutiHariIni: 0,
+        cutiKhususHariIni: 0,
         izinHariIni: 0,
         sakitHariIni: 0,
         liburHariIni: 0,
@@ -100,6 +104,7 @@ export async function GET(request: NextRequest) {
         kehadiranHariIniRate: 0,
         kehadiranBulanIni: 0,
         cutiRateBulanIni: 0,
+        cutiKhususRateBulanIni: 0,
         izinRateBulanIni: 0,
         sakitRateBulanIni: 0,
         totalDinasAktif: 0,
@@ -108,6 +113,7 @@ export async function GET(request: NextRequest) {
         totalHadirCutOff: 0,
         totalAlphaCutOff: 0,
         totalCutiCutOff: 0,
+        totalCutiKhususCutOff: 0,
         totalIzinCutOff: 0,
         totalSakitCutOff: 0,
         totalLiburCutOff: 0,
@@ -121,6 +127,7 @@ export async function GET(request: NextRequest) {
     let hadirHariIni = 0;
     let terlambatHariIni = 0;
     let cutiHariIni = 0;
+    let cutiKhususHariIni = 0;
     let izinHariIni = 0;
     let sakitHariIni = 0;
     let liburHariIni = 0;
@@ -136,6 +143,8 @@ export async function GET(request: NextRequest) {
           terlambatHariIni++;
         } else if (st === "cuti") {
           cutiHariIni++;
+        } else if (st === "cuti_khusus") {
+          cutiKhususHariIni++;
         } else if (st === "izin") {
           izinHariIni++;
         } else if (st === "sakit") {
@@ -157,6 +166,7 @@ export async function GET(request: NextRequest) {
       hadirHariIni = todayRekap.summary.totalHadir;
       terlambatHariIni = todayRekap.summary.totalTelat;
       cutiHariIni = todayRekap.summary.totalCuti;
+      cutiKhususHariIni = todayRekap.summary.totalCutiKhusus;
       izinHariIni = todayRekap.summary.totalIzin;
       sakitHariIni = todayRekap.summary.totalSakit;
       liburHariIni = todayRekap.summary.totalLibur;
@@ -164,10 +174,10 @@ export async function GET(request: NextRequest) {
     }
 
     const tepatWaktuHariIni = Math.max(0, hadirHariIni - terlambatHariIni);
-    // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Karyawan - Libur Hari Ini)
+    // Rumus Harian: ((Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) * 100) / (Total Karyawan - Libur Hari Ini)
     const wajibHadirHariIni = Math.max(0, totalKaryawan - liburHariIni);
     const hadirPlusCutiIzinSakitHariIni =
-      hadirHariIni + cutiHariIni + izinHariIni + sakitHariIni;
+      hadirHariIni + cutiHariIni + cutiKhususHariIni + izinHariIni + sakitHariIni;
     const kehadiranHariIniRate =
       wajibHadirHariIni > 0
         ? Math.min(Number(((hadirPlusCutiIzinSakitHariIni * 100) / wajibHadirHariIni).toFixed(1)), 100)
@@ -199,14 +209,16 @@ export async function GET(request: NextRequest) {
       tepatWaktuHariIni,
       terlambatHariIni,
       cutiHariIni,
+      cutiKhususHariIni,
       izinHariIni,
       sakitHariIni,
       liburHariIni,
       alphaHariIni,
       kehadiranHariIniRate,
-      // Persentase Kehadiran Periode Cut-Off: ((Tepat Waktu + Terlambat + Cuti + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur)
+      // Persentase Kehadiran Periode Cut-Off: ((Tepat Waktu + Terlambat + Cuti Tahunan + Cuti Khusus + Izin + Sakit) * 100) / (Total Hari Evaluasi - Libur)
       kehadiranBulanIni: summary.kehadiranRate,
       cutiRateBulanIni: summary.cutiRate,
+      cutiKhususRateBulanIni: summary.cutiKhususRate,
       izinRateBulanIni: summary.izinRate,
       sakitRateBulanIni: summary.sakitRate,
       totalDinasAktif: summary.totalJadwalTerencana,
@@ -215,6 +227,7 @@ export async function GET(request: NextRequest) {
       totalTelatCutOff: summary.totalTelat,
       totalAlphaCutOff: summary.totalAlpha,
       totalCutiCutOff: summary.totalCuti,
+      totalCutiKhususCutOff: summary.totalCutiKhusus,
       totalIzinCutOff: summary.totalIzin,
       totalSakitCutOff: summary.totalSakit,
       totalLiburCutOff: summary.totalLibur,

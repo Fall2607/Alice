@@ -24,6 +24,7 @@ export interface DailyUnitRow {
   readonly totalAlpha: number;
   readonly totalLibur: number;
   readonly totalCuti: number;
+  readonly totalCutiKhusus: number;
   readonly totalIzin: number;
   readonly totalSakit: number;
   readonly persenKehadiran: number;
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
         totalAlpha: number;
         totalLibur: number;
         totalCuti: number;
+        totalCutiKhusus: number;
         totalIzin: number;
         totalSakit: number;
         employees: DailyEmployeeEntry[];
@@ -91,6 +93,7 @@ export async function GET(request: NextRequest) {
         totalAlpha: 0,
         totalLibur: 0,
         totalCuti: 0,
+        totalCutiKhusus: 0,
         totalIzin: 0,
         totalSakit: 0,
         employees: [],
@@ -111,6 +114,8 @@ export async function GET(request: NextRequest) {
         entry.totalLibur += 1;
       } else if (st === "cuti") {
         entry.totalCuti += 1;
+      } else if (st === "cuti_khusus") {
+        entry.totalCutiKhusus += 1;
       } else if (st === "izin") {
         entry.totalIzin += 1;
       } else if (st === "sakit") {
@@ -136,7 +141,7 @@ export async function GET(request: NextRequest) {
 
     const rows: DailyUnitRow[] = sortedUnits.map((u, idx) => {
       const positiveAttendance =
-        u.totalHadir + u.totalCuti + u.totalIzin + u.totalSakit;
+        u.totalHadir + u.totalCuti + u.totalCutiKhusus + u.totalIzin + u.totalSakit;
       const mandatoryCount = Math.max(0, u.jumlahKaryawan - u.totalLibur);
       const persenKehadiran =
         mandatoryCount > 0
@@ -167,6 +172,7 @@ export async function GET(request: NextRequest) {
         totalAlpha: u.totalAlpha,
         totalLibur: u.totalLibur,
         totalCuti: u.totalCuti,
+        totalCutiKhusus: u.totalCutiKhusus,
         totalIzin: u.totalIzin,
         totalSakit: u.totalSakit,
         persenKehadiran,
@@ -183,11 +189,12 @@ export async function GET(request: NextRequest) {
     const totalAlpha = rows.reduce((s, r) => s + r.totalAlpha, 0);
     const totalLibur = rows.reduce((s, r) => s + r.totalLibur, 0);
     const totalCuti = rows.reduce((s, r) => s + r.totalCuti, 0);
+    const totalCutiKhusus = rows.reduce((s, r) => s + r.totalCutiKhusus, 0);
     const totalIzin = rows.reduce((s, r) => s + r.totalIzin, 0);
     const totalSakit = rows.reduce((s, r) => s + r.totalSakit, 0);
 
     const mandatoryTotal = Math.max(0, totalKaryawan - totalLibur);
-    const positiveTotal = totalHadir + totalCuti + totalIzin + totalSakit;
+    const positiveTotal = totalHadir + totalCuti + totalCutiKhusus + totalIzin + totalSakit;
 
     const persenKehadiran =
       mandatoryTotal > 0
@@ -215,6 +222,7 @@ export async function GET(request: NextRequest) {
         totalAlpha,
         totalLibur,
         totalCuti,
+        totalCutiKhusus,
         totalIzin,
         totalSakit,
         persenKehadiran,
@@ -223,7 +231,8 @@ export async function GET(request: NextRequest) {
       },
       overallChart: [
         { key: "hadir", label: "Hadir", count: totalHadir, color: "#10b981" },
-        { key: "cuti", label: "Cuti", count: totalCuti, color: "#6366f1" },
+        { key: "cuti", label: "Cuti Tahunan", count: totalCuti, color: "#6366f1" },
+        { key: "cuti_khusus", label: "Cuti Khusus", count: totalCutiKhusus, color: "#06b6d4" },
         { key: "izin", label: "Izin", count: totalIzin, color: "#0ea5e9" },
         { key: "sakit", label: "Sakit", count: totalSakit, color: "#14b8a6" },
         { key: "alpha", label: "Alpha", count: totalAlpha, color: "#f43f5e" },
