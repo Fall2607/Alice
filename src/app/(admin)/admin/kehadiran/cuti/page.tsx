@@ -21,11 +21,13 @@ import {
   FileHeart,
   Stethoscope,
   ExternalLink,
+  SlidersHorizontal,
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
+import HcAdjustCutiModal from "./components/HcAdjustCutiModal";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -54,6 +56,20 @@ interface CutiRecord {
   tanggal_pengajuan?: string;
   created_at?: string;
   lampiran_url?: string | null;
+  is_potong_saldo?: boolean | null;
+  created_by_hc_name?: string | null;
+}
+
+interface HcAdjustLogItem {
+  readonly id: string;
+  readonly tipe_aksi: string;
+  readonly perubahan_saldo: number;
+  readonly saldo_sebelum: number;
+  readonly saldo_sesudah: number;
+  readonly keterangan: string;
+  readonly created_by_name?: string | null;
+  readonly created_by_role?: string | null;
+  readonly created_at: string;
 }
 
 interface KaryawanCuti {
@@ -98,6 +114,20 @@ interface SuratSakitRecord {
   tanggal_pengajuan?: string;
   created_at?: string;
   lampiran_url?: string | null;
+  is_potong_saldo?: boolean | null;
+  created_by_hc_name?: string | null;
+}
+
+interface HcAdjustLogItem {
+  readonly id: string;
+  readonly tipe_aksi: string;
+  readonly perubahan_saldo: number;
+  readonly saldo_sebelum: number;
+  readonly saldo_sesudah: number;
+  readonly keterangan: string;
+  readonly created_by_name?: string | null;
+  readonly created_by_role?: string | null;
+  readonly created_at: string;
 }
 
 type FormOption = { value: string | number; label: string };
@@ -145,7 +175,7 @@ export default function ApprovalCutiPage() {
   const [approvedLeaves, setApprovedLeaves] = useState<CutiRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCalendarLoading, setIsCalendarLoading] = useState(false);
-  const [userInfo, setUserInfo] = useState<{ karyawan_id?: string; role?: string } | null>(null);
+  const [userInfo, setUserInfo] = useState<{ id?: string; karyawan_id?: string; role?: string } | null>(null);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [isHCAdminUser, setIsHCAdminUser] = useState(false);
   const [filterPending, setFilterPending] = useState<"All" | "Atasan" | "SPV" | "HC" | "SuratSakit">("All");
@@ -159,7 +189,9 @@ export default function ApprovalCutiPage() {
   const [isModalHistoryOpen, setIsModalHistoryOpen] = useState(false);
   const [selectedKaryawan, setSelectedKaryawan] = useState<KaryawanCuti | null>(null);
   const [historyLeaves, setHistoryLeaves] = useState<CutiRecord[]>([]);
+  const [historyAdjustLogs, setHistoryAdjustLogs] = useState<HcAdjustLogItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [adjustTargetKaryawan, setAdjustTargetKaryawan] = useState<KaryawanCuti | null>(null);
 
   // Modal preview detail cuti kalender
   const [selectedCalendarCuti, setSelectedCalendarCuti] = useState<CutiRecord | null>(null);
@@ -187,7 +219,9 @@ export default function ApprovalCutiPage() {
         userRole === "hc" ||
         userRole === "human capital" ||
         userRole.includes("hrd") ||
-        userRole === "admin";
+        userRole === "admin" ||
+        userRole === "superadmin" ||
+        userRole.includes("admin");
       setIsHCAdminUser(isHC);
 
       // Fetch Pending Leaves
@@ -246,15 +280,15 @@ export default function ApprovalCutiPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDate]);
 
-  const fetchKaryawanList = async () => {
-    if (karyawans.length > 0) return;
+  const fetchKaryawanList = async (forceRefresh = false) => {
+    if (!forceRefresh && karyawans.length > 0) return;
     setKaryawanLoading(true);
     try {
       let fetchUrl = `${baseUrl}/karyawan`;
       if (!isHCAdminUser && userInfo?.karyawan_id) {
         fetchUrl += `?superior_id=${userInfo.karyawan_id}`;
       }
-      const res = await fetch(fetchUrl);
+      const res = await fetch(fetchUrl, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setKaryawans(Array.isArray(data) ? data : []);
@@ -279,11 +313,19 @@ export default function ApprovalCutiPage() {
     setIsModalHistoryOpen(true);
     setHistoryLoading(true);
     setHistoryLeaves([]);
+    setHistoryAdjustLogs([]);
     try {
-      const res = await fetch(`${baseUrl}/cuti?karyawan_id=${kar.id}&status=Disetujui`);
+      const [res, logRes] = await Promise.all([
+        fetch(`${baseUrl}/cuti?karyawan_id=${kar.id}&status=Disetujui`, { cache: "no-store" }),
+        fetch(`${baseUrl}/cuti/hc-adjust?karyawan_id=${kar.id}`, { cache: "no-store" }),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setHistoryLeaves(Array.isArray(data) ? data : []);
+      }
+      if (logRes.ok) {
+        const logJson = await logRes.json();
+        setHistoryAdjustLogs(Array.isArray(logJson.data) ? logJson.data : []);
       }
     } catch (e) {
       console.error(e);
@@ -332,7 +374,9 @@ export default function ApprovalCutiPage() {
         userRole === "hc" ||
         userRole === "human capital" ||
         userRole.includes("hrd") ||
-        userRole === "admin";
+        userRole === "admin" ||
+        userRole === "superadmin" ||
+        userRole.includes("admin");
 
       const res = await fetch(`${baseUrl}/cuti/approve`, {
         method: "POST",
@@ -448,7 +492,9 @@ export default function ApprovalCutiPage() {
         userRole === "hc" ||
         userRole === "human capital" ||
         userRole.includes("hrd") ||
-        userRole === "admin";
+        userRole === "admin" ||
+        userRole === "superadmin" ||
+        userRole.includes("admin");
 
       const res = await fetch(`${baseUrl}/surat-sakit/approve`, {
         method: "POST",
@@ -501,7 +547,9 @@ export default function ApprovalCutiPage() {
         userRole === "hc" ||
         userRole === "human capital" ||
         userRole.includes("hrd") ||
-        userRole === "admin";
+        userRole === "admin" ||
+        userRole === "superadmin" ||
+        userRole.includes("admin");
 
       const res = await fetch(`${baseUrl}/surat-sakit/approve`, {
         method: "POST",
@@ -1423,32 +1471,34 @@ export default function ApprovalCutiPage() {
 
         {activeTab === "HISTORY" && (
           <div className="space-y-6">
-            {/* Filter & Pencarian Direktori Karyawan */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
+            {/* Filter & Pencarian Direktori Karyawan (UI/UX Pro Max + daisyUI) */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                   Filter Kuota &amp; Riwayat Pegawai
                 </span>
-                <span className="text-xs text-slate-400 font-medium">
-                  Menampilkan {filteredKaryawans.length} dari {karyawans.length} Karyawan
+                <span className="badge badge-sm bg-slate-100 text-slate-700 border-slate-200 font-mono tabular-nums font-bold py-2.5 px-3">
+                  {filteredKaryawans.length} / {karyawans.length} Karyawan
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                 {/* Search Input */}
-                <div className="relative lg:col-span-2">
+                <div className="relative md:col-span-1 lg:col-span-3">
                   <input
                     type="text"
                     placeholder="Cari nama karyawan atau NIP..."
                     value={searchKar}
                     onChange={(e) => setSearchKar(e.target.value)}
-                    className="w-full h-[38px] pl-9 pr-8 bg-slate-50/80 border border-slate-200/90 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all placeholder:text-slate-400"
+                    className="input w-full min-h-[42px] pl-10 pr-9 bg-slate-50/80 border-slate-200/90 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-[#0173b6] focus:outline-none transition-all placeholder:text-slate-400"
                   />
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={15} />
                   {searchKar && (
                     <button
+                      type="button"
                       onClick={() => setSearchKar("")}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                      className="btn btn-xs btn-circle btn-ghost absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      title="Bersihkan pencarian"
                     >
                       <X size={14} />
                     </button>
@@ -1456,7 +1506,7 @@ export default function ApprovalCutiPage() {
                 </div>
 
                 {/* Unit Filter */}
-                <div>
+                <div className="md:col-span-1 lg:col-span-2">
                   <SearchableSelect
                     options={unitOptions}
                     value={unitFilter}
@@ -1468,20 +1518,20 @@ export default function ApprovalCutiPage() {
               </div>
             </div>
 
-            {/* Tabel Saldo & Kuota Karyawan */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            {/* Tabel Saldo & Kuota Karyawan (UI/UX Pro Max Semantic Table + daisyUI Controls) */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="table w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#05445e] text-white uppercase tracking-wider font-semibold">
-                      <th className="py-3.5 px-6">Nama Karyawan</th>
-                      <th className="py-3.5 px-4">Unit / Departemen</th>
-                      <th className="py-3.5 px-4 text-center">Sisa Saldo Cuti</th>
-                      <th className="py-3.5 px-4 text-center">Cuti Terpakai</th>
-                      <th className="py-3.5 px-4 text-center">Aksi</th>
+                    <tr className="bg-[#05445e] text-white text-xs uppercase tracking-wider font-semibold border-0">
+                      <th className="py-4 px-6">Nama Karyawan</th>
+                      <th className="py-4 px-6">Unit / Departemen</th>
+                      <th className="py-4 px-6 text-center">Sisa Saldo Cuti</th>
+                      <th className="py-4 px-6 text-center">Cuti Terpakai</th>
+                      <th className="py-4 px-6 text-center">Aksi</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {karyawanLoading ? (
                       <tr>
                         <td colSpan={5} className="py-20 text-center">
@@ -1496,47 +1546,78 @@ export default function ApprovalCutiPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredKaryawans.map((k, idx) => (
-                        <tr
-                          key={k.id}
-                          className={`hover:bg-blue-50/40 transition-colors ${
-                            idx % 2 === 0 ? "bg-white" : "bg-slate-50/30"
-                          }`}
-                        >
-                          <td className="py-3.5 px-6">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0173b6] border border-blue-100 flex items-center justify-center font-black text-xs shrink-0">
-                                {k.nama_lengkap.charAt(0)}
+                      filteredKaryawans.map((k) => {
+                        const sisa = Number(k.sisa_cuti || 0);
+                        const terpakai = Number(k.cuti_terpakai || 0);
+                        return (
+                          <tr
+                            key={k.id}
+                            className="border-b border-slate-200 last:border-b-0 hover:bg-slate-50/80 transition-colors"
+                          >
+                            <td className="py-4 px-6">
+                              <div className="flex items-center gap-3.5">
+                                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0173b6] border border-blue-100 flex items-center justify-center font-black text-xs shrink-0">
+                                  {k.nama_lengkap.charAt(0)}
+                                </div>
+                                <div>
+                                  <p className="font-bold text-slate-800 text-xs">{k.nama_lengkap}</p>
+                                  {k.nip && (
+                                    <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5">
+                                      NIP: {k.nip}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
-                              <div>
-                                <p className="font-bold text-slate-800">{k.nama_lengkap}</p>
-                                {k.nip && (
-                                  <p className="text-[11px] font-mono text-slate-400 mt-0.5">NIP: {k.nip}</p>
+                            </td>
+                            <td className="py-4 px-6 font-medium text-slate-600">{k.nama_departemen}</td>
+                            <td className="py-4 px-6 text-center">
+                              <span
+                                className={`inline-flex items-center justify-center min-w-[78px] px-2.5 py-1 text-xs font-semibold rounded-full font-mono tabular-nums ${
+                                  sisa > 0
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {sisa} Hari
+                              </span>
+                            </td>
+                            <td className="py-4 px-6 text-center">
+                              <span
+                                className={`inline-flex items-center justify-center min-w-[78px] px-2.5 py-1 text-xs font-semibold rounded-full font-mono tabular-nums ${
+                                  terpakai > 0
+                                    ? "bg-rose-100 text-rose-800"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {terpakai} Hari
+                              </span>
+                            </td>
+                            <td className="py-4 px-6 text-center">
+                              <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                                {isHCAdminUser && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdjustTargetKaryawan(k)}
+                                    className="btn btn-sm min-h-[36px] bg-[#0173b6] hover:bg-[#05445e] text-white border-0 rounded-xl font-bold text-xs px-3.5 gap-1.5 shadow-2xs active:scale-95 transition-all"
+                                    title="Plot cuti langsung atau sesuaikan kuota saldo cuti (HC & Admin)"
+                                  >
+                                    <SlidersHorizontal size={13} />
+                                    <span>Adjust Cuti</span>
+                                  </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => fetchHistoryLeaves(k)}
+                                  className="btn btn-sm min-h-[36px] btn-outline border-slate-200 hover:bg-slate-100 hover:border-slate-300 text-slate-700 rounded-xl font-bold text-xs px-3.5 active:scale-95 transition-all"
+                                >
+                                  Lihat Riwayat
+                                </button>
                               </div>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 font-medium text-slate-600">{k.nama_departemen}</td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-flex items-center justify-center min-w-[70px] py-1 px-2.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold font-mono tabular-nums border border-emerald-200/60">
-                              {k.sisa_cuti || 0} Hari
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-flex items-center justify-center min-w-[70px] py-1 px-2.5 rounded-lg bg-rose-50 text-rose-700 font-bold font-mono tabular-nums border border-rose-200/60">
-                              {k.cuti_terpakai || 0} Hari
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-center">
-                            <button
-                              onClick={() => fetchHistoryLeaves(k)}
-                              className="btn btn-xs btn-ghost text-[#0173b6] hover:bg-blue-50 font-bold rounded-lg text-[11px]"
-                            >
-                              Lihat Riwayat
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1546,89 +1627,194 @@ export default function ApprovalCutiPage() {
         )}
       </div>
 
-      {/* MODAL RIWAYAT CUTI PEGAWAI */}
+      {/* MODAL RIWAYAT CUTI PEGAWAI (daisyUI 5 Dialog) */}
       {isModalHistoryOpen && selectedKaryawan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+        <dialog id="riwayat_cuti_karyawan_modal" className="modal modal-open modal-middle">
+          <div className="modal-box max-w-2xl w-full p-0 rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 bg-white">
             {/* Modal Header */}
-            <div className="p-6 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#05445e] text-white flex items-center justify-between">
               <div>
-                <h3 className="text-xl font-bold text-[#05445e] tracking-tight">
-                  Riwayat Cuti Disetujui
+                <h3 className="text-lg font-bold tracking-tight">
+                  Riwayat Cuti &amp; Penyesuaian Saldo
                 </h3>
-                <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                <p className="text-xs text-blue-200 mt-0.5">
                   {selectedKaryawan.nama_lengkap} • {selectedKaryawan.nama_departemen}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalHistoryOpen(false)}
-                className="btn btn-sm btn-circle btn-ghost text-slate-400 hover:text-slate-600"
+                className="btn btn-sm btn-circle btn-ghost text-white/80 hover:text-white hover:bg-white/10"
+                title="Tutup"
               >
                 <X size={18} />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-3 bg-slate-50/30 flex-1">
+            <div className="p-6 overflow-y-auto space-y-5 bg-slate-50/30 flex-1">
               {historyLoading ? (
                 <div className="py-16 flex flex-col items-center justify-center space-y-2">
                   <Loader2 className="w-8 h-8 text-[#0173b6] animate-spin" />
                   <p className="text-xs font-bold text-slate-500">Memuat berkas riwayat cuti...</p>
                 </div>
-              ) : historyLeaves.length === 0 ? (
-                <div className="py-14 text-center text-slate-400 text-xs font-bold">
-                  Belum ada riwayat cuti yang disetujui untuk pegawai ini.
-                </div>
               ) : (
-                <div className="grid gap-3">
-                  {historyLeaves.map((cuti) => (
-                    <div
-                      key={cuti.id}
-                      className="p-4 bg-white border border-slate-200 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="badge badge-sm badge-success text-[10px] font-bold text-white">
-                            {cuti.jenis_cuti}
-                          </span>
-                          <span className="text-[11px] font-mono text-slate-400">
-                            ID: {cuti.id.substring(0, 8)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-bold text-slate-700 font-mono tabular-nums">
-                          {new Date(cuti.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
-                          {new Date(cuti.tanggal_selesai).toLocaleDateString("id-ID")}
-                        </p>
-                        {cuti.alasan && (
-                          <p className="text-xs text-slate-500 italic">&quot;{cuti.alasan}&quot;</p>
-                        )}
+                <>
+                  {/* Bagian 1: Riwayat Cuti Disetujui */}
+                  <div className="space-y-2.5">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Daftar Cuti Disetujui ({historyLeaves.length})
+                    </h4>
+                    {historyLeaves.length === 0 ? (
+                      <div className="py-8 text-center text-slate-400 text-xs font-bold bg-white rounded-xl border border-dashed border-slate-200">
+                        Belum ada riwayat cuti yang disetujui untuk pegawai ini.
                       </div>
+                    ) : (
+                      <div className="grid gap-3">
+                        {historyLeaves.map((cuti) => {
+                          const cleanReason = (cuti.alasan || "")
+                            .replace(/\[DATES:.*?\]/g, "")
+                            .replace(/\[INPUT LANGSUNG HC\]/g, "")
+                            .trim();
+                          const isDirectHc =
+                            Boolean(cuti.created_by_hc_name) ||
+                            Boolean(cuti.alasan?.includes("[INPUT LANGSUNG HC]"));
 
-                      <div className="px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[80px] shrink-0">
-                        <p className="text-lg font-black text-[#0173b6] font-mono tabular-nums leading-none">
-                          {cuti.jumlah_hari}
-                        </p>
-                        <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
-                          Hari Cuti
-                        </p>
+                          return (
+                            <div
+                              key={cuti.id}
+                              className="p-4 bg-white border border-slate-200 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="badge badge-sm badge-success text-[10px] font-bold text-white">
+                                    {cuti.jenis_cuti}
+                                  </span>
+                                  {isDirectHc && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0173b6] border border-blue-200">
+                                      Input Langsung HC
+                                    </span>
+                                  )}
+                                  {cuti.is_potong_saldo === false && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      Tanpa Potong Saldo
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] font-mono text-slate-400">
+                                    ID: {cuti.id.substring(0, 8)}
+                                  </span>
+                                </div>
+                                <p className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+                                  {new Date(cuti.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
+                                  {new Date(cuti.tanggal_selesai).toLocaleDateString("id-ID")}
+                                </p>
+                                {cleanReason && (
+                                  <p className="text-xs text-slate-500 italic">
+                                    &quot;{cleanReason}&quot;
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[80px] shrink-0">
+                                <p className="text-lg font-black text-[#0173b6] font-mono tabular-nums leading-none">
+                                  {cuti.jumlah_hari}
+                                </p>
+                                <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
+                                  Hari Cuti
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Bagian 2: Log Audit Penyesuaian Saldo & Input HC */}
+                  {historyAdjustLogs.length > 0 && (
+                    <div className="space-y-2.5 pt-3 border-t border-slate-200/80">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Log Penyesuaian Saldo &amp; Input HC ({historyAdjustLogs.length})
+                      </h4>
+                      <div className="grid gap-2.5">
+                        {historyAdjustLogs.map((log) => {
+                          const isPositive = log.perubahan_saldo > 0;
+                          const isNegative = log.perubahan_saldo < 0;
+                          return (
+                            <div
+                              key={log.id}
+                              className="p-3.5 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                                    {log.tipe_aksi.replace(/_/g, " ")}
+                                  </span>
+                                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                                    {new Date(log.created_at).toLocaleString("id-ID", {
+                                      day: "2-digit",
+                                      month: "short",
+                                      year: "numeric",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                  {log.created_by_name && (
+                                    <span className="text-[11px] font-semibold text-slate-500">
+                                      oleh {log.created_by_name}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-slate-700 leading-relaxed">
+                                  {log.keterangan}
+                                </p>
+                              </div>
+
+                              <div className="shrink-0 text-right font-mono tabular-nums">
+                                <span
+                                  className={`inline-block px-2.5 py-1 rounded-lg text-xs font-black border ${
+                                    isPositive
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : isNegative
+                                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                                      : "bg-slate-50 text-slate-600 border-slate-200"
+                                  }`}
+                                >
+                                  {isPositive
+                                    ? `+${log.perubahan_saldo} Hr`
+                                    : `${log.perubahan_saldo} Hr`}
+                                </span>
+                                <p className="text-[10px] text-slate-400 mt-1">
+                                  {log.saldo_sebelum} → <strong className="text-slate-700">{log.saldo_sesudah} Hr</strong>
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-200 bg-slate-50/50 flex justify-end">
+            <div className="modal-action mt-0 px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
               <button
+                type="button"
                 onClick={() => setIsModalHistoryOpen(false)}
-                className="btn btn-sm btn-ghost text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl px-5"
+                className="btn btn-sm min-h-[38px] btn-ghost text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl px-5"
               >
                 Tutup
               </button>
             </div>
           </div>
-        </div>
+          <form method="dialog" className="modal-backdrop bg-slate-900/55 backdrop-blur-xs">
+            <button type="button" onClick={() => setIsModalHistoryOpen(false)}>
+              close
+            </button>
+          </form>
+        </dialog>
       )}
 
       {/* MODAL PREVIEW DETAIL CUTI KALENDER */}
@@ -1988,6 +2174,20 @@ export default function ApprovalCutiPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {isHCAdminUser && (
+        <HcAdjustCutiModal
+          isOpen={Boolean(adjustTargetKaryawan)}
+          karyawan={adjustTargetKaryawan}
+          actorUserId={userInfo?.id}
+          actorKaryawanId={userInfo?.karyawan_id}
+          onClose={() => setAdjustTargetKaryawan(null)}
+          onSuccess={() => {
+            fetchKaryawanList(true);
+            fetchData(currentDate);
+          }}
+        />
       )}
     </div>
   );

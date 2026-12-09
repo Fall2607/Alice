@@ -104,8 +104,8 @@ export async function GET(request: NextRequest) {
               }
             }
 
-            // Kembalikan saldo cuti tahunan
-            if (cuti.jenis_cuti === 'Tahunan') {
+            // Kembalikan saldo cuti tahunan hanya jika pengajuan awal memotong saldo
+            if (cuti.jenis_cuti === 'Tahunan' && cuti.is_potong_saldo !== false) {
                 await pool.query(`UPDATE karyawan SET sisa_cuti = sisa_cuti + $1 WHERE id = $2`, [cuti.jumlah_hari, cuti.karyawan_id]);
             }
         } else if (action === 'REJECT') {
