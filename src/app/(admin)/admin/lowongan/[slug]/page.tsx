@@ -51,6 +51,7 @@ import {
   QrCode,
   CalendarClock,
   Copy,
+  Trash2,
 } from "lucide-react";
 
 import JobQrModal from "@/app/components/admin/JobQrModal";
@@ -257,6 +258,7 @@ export default function DetailLowonganPage() {
   const [assessmentModalTab, setAssessmentModalTab] = useState<"all" | "pg" | "essay">("all");
   const [candidateDetail, setCandidateDetail] = useState<any>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [resettingTestType, setResettingTestType] = useState<string | null>(null);
 
   // Reset magic link validation modal
   const [resetLinkModal, setResetLinkModal] = useState<{
@@ -596,6 +598,90 @@ export default function DetailLowonganPage() {
     } finally {
       setIsLoadingDetail(false);
     }
+  };
+
+  const handleResetTestResult = (
+    testType: "mbti" | "disc" | "papi" | "cfit" | "pg" | "essay",
+    label: string
+  ) => {
+    const assessmentId = candidateDetail?.assessment_results?.session?.id;
+    const candidateId = candidateDetail?.id;
+    if (!assessmentId || !candidateId) return;
+
+    Swal.fire({
+      title: `Hapus Hasil Tes ${label}?`,
+      html: `Hasil tes <strong>${label}</strong> milik <strong class="text-slate-800">${candidateDetail.nama}</strong> akan dihapus.<br/><span class="text-xs text-blue-700 font-semibold mt-2 block">Status magic link akan dibuka kembali (INVITED) agar kandidat dapat mengerjakan ulang tes ${label}.</span>`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#e11d48",
+      cancelButtonColor: "#64748b",
+      confirmButtonText: `Ya, Hapus & Buka Link`,
+      cancelButtonText: "Batal",
+      reverseButtons: true,
+    }).then(async (result) => {
+      if (!result.isConfirmed) return;
+      setResettingTestType(testType);
+      try {
+        const res = await fetch("/api/assessment/reset-test", {
+          method: "DELETE",
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ assessment_id: assessmentId, test_type: testType }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.message || `Gagal menghapus hasil tes ${label}.`);
+        }
+
+        setCandidateDetail((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                assessment_results: {
+                  ...prev.assessment_results,
+                  [testType]: null,
+                  session: {
+                    ...(prev.assessment_results?.session ?? {}),
+                    status: data.sessionStatus || "INVITED",
+                    expires_at: data.expiresAt || prev.assessment_results?.session?.expires_at,
+                  },
+                },
+              }
+            : prev
+        );
+
+        setApplicants((prev) =>
+          prev.map((app) =>
+            app.id === candidateId
+              ? {
+                  ...app,
+                  status: ["ACCEPTED", "REJECTED"].includes((app.status || "").toUpperCase())
+                    ? app.status
+                    : "ASSESSMENT",
+                  assessment_session_status: data.sessionStatus || "INVITED",
+                  assessment_expires_at: data.expiresAt || app.assessment_expires_at,
+                  ...(testType === "pg"
+                    ? { pg_score: null, pg_correct_count: null, pg_total_questions: null }
+                    : {}),
+                  ...(testType === "essay"
+                    ? {
+                        essay_submitted: false,
+                        essay_review_decision: null,
+                        essay_reviewed_by_name: null,
+                      }
+                    : {}),
+                }
+              : app
+          )
+        );
+
+        showSuccessToast(data.message || `Hasil tes ${label} dihapus & magic link dibuka ulang.`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : `Gagal menghapus hasil tes ${label}.`;
+        showErrorToast(msg);
+      } finally {
+        setResettingTestType(null);
+      }
+    });
   };
 
   const handleOpenResetLinkModal = (applicant: ApplicantSummary) => {
@@ -1563,16 +1649,34 @@ export default function DetailLowonganPage() {
               <>
               {/* MBTI Card */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
                   <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2">
                     <Sparkles size={15} className="text-primary" />
                     <span>MBTI Personality Type</span>
                   </h4>
-                  {candidateDetail.assessment_results.mbti && (
-                    <span className="font-mono tabular-nums font-black text-lg text-primary">
-                      {candidateDetail.assessment_results.mbti.final_result}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {candidateDetail.assessment_results.mbti && (
+                      <span className="font-mono tabular-nums font-black text-lg text-primary">
+                        {candidateDetail.assessment_results.mbti.final_result}
+                      </span>
+                    )}
+                    {canManageLowongan && candidateDetail.assessment_results.mbti && (
+                      <button
+                        type="button"
+                        disabled={resettingTestType === "mbti"}
+                        onClick={() => handleResetTestResult("mbti", "MBTI")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                        title="Hapus hasil MBTI & buka ulang magic link"
+                      >
+                        {resettingTestType === "mbti" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Trash2 size={12} />
+                        )}
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {candidateDetail.assessment_results.mbti ? (() => {
@@ -1671,11 +1775,27 @@ export default function DetailLowonganPage() {
 
               {/* DISC Card */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
                   <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2">
                     <Zap size={15} className="text-amber-500" />
                     <span>DISC Profile Pattern</span>
                   </h4>
+                  {canManageLowongan && candidateDetail.assessment_results.disc && (
+                    <button
+                      type="button"
+                      disabled={resettingTestType === "disc"}
+                      onClick={() => handleResetTestResult("disc", "DISC")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                      title="Hapus hasil DISC & buka ulang magic link"
+                    >
+                      {resettingTestType === "disc" ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      <span>Reset</span>
+                    </button>
+                  )}
                 </div>
 
                 {candidateDetail.assessment_results.disc ? (() => {
@@ -1739,10 +1859,28 @@ export default function DetailLowonganPage() {
 
               {/* PAPI Card (Full Width) */}
               <div className="col-span-1 md:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
-                <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <ClipboardList size={15} className="text-emerald-600" />
-                  <span>PAPI Kostick (Roles &amp; Needs Profile)</span>
-                </h4>
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 gap-2">
+                  <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2">
+                    <ClipboardList size={15} className="text-emerald-600" />
+                    <span>PAPI Kostick (Roles &amp; Needs Profile)</span>
+                  </h4>
+                  {canManageLowongan && candidateDetail.assessment_results.papi && (
+                    <button
+                      type="button"
+                      disabled={resettingTestType === "papi"}
+                      onClick={() => handleResetTestResult("papi", "PAPI Kostick")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                      title="Hapus hasil PAPI Kostick & buka ulang magic link"
+                    >
+                      {resettingTestType === "papi" ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
                 {candidateDetail.assessment_results.papi ? (
                   <PAPIResultView scores={candidateDetail.assessment_results.papi} />
                 ) : (
@@ -1752,16 +1890,34 @@ export default function DetailLowonganPage() {
 
               {/* CFIT Card (Full Width) */}
               <div className="col-span-1 md:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 gap-2">
                   <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2">
                     <Brain size={15} className="text-purple-600" />
                     <span>Culture Fair Intelligence Test (CFIT Skala 3)</span>
                   </h4>
-                  {candidateDetail.assessment_results.cfit && (
-                    <span className="font-mono tabular-nums text-xs font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200">
-                      IQ: {candidateDetail.assessment_results.cfit.iq_score} &bull; {candidateDetail.assessment_results.cfit.category}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {candidateDetail.assessment_results.cfit && (
+                      <span className="font-mono tabular-nums text-xs font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200">
+                        IQ: {candidateDetail.assessment_results.cfit.iq_score} &bull; {candidateDetail.assessment_results.cfit.category}
+                      </span>
+                    )}
+                    {canManageLowongan && candidateDetail.assessment_results.cfit && (
+                      <button
+                        type="button"
+                        disabled={resettingTestType === "cfit"}
+                        onClick={() => handleResetTestResult("cfit", "CFIT")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                        title="Hapus hasil CFIT & buka ulang magic link"
+                      >
+                        {resettingTestType === "cfit" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Trash2 size={12} />
+                        )}
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {candidateDetail.assessment_results.cfit ? (
                   <CFITResultView result={candidateDetail.assessment_results.cfit} />
