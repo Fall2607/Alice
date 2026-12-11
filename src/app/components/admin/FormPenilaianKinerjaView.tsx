@@ -160,20 +160,16 @@ export default function FormPenilaianKinerjaView({
   });
 
   const [kelebihan, setKelebihan] = useState(
-    karyawan.hasil?.kelebihan ??
-      "Disiplin, teliti dalam bekerja, dan mampu berkomunikasi dengan baik kepada rekan kerja maupun pasien.",
+    karyawan.hasil?.kelebihan ?? "",
   );
   const [kekurangan, setKekurangan] = useState(
-    karyawan.hasil?.kekurangan ??
-      "Perlu peningkatan manajemen waktu dalam menangani beban kerja saat situasi padat.",
+    karyawan.hasil?.kekurangan ?? "",
   );
   const [pelatihan, setPelatihan] = useState(
-    karyawan.hasil?.pelatihan ??
-      "Pelatihan Service Excellence dan Komunikasi Efektif Rumah Sakit.",
+    karyawan.hasil?.pelatihan ?? "",
   );
   const [catatanSaran, setCatatanSaran] = useState(
-    karyawan.hasil?.catatanSaran ??
-      "Kinerja secara umum memenuhi standar operasional dan direkomendasikan untuk dipertahankan.",
+    karyawan.hasil?.catatanSaran ?? "",
   );
 
   const [rekomendasiUtama, setRekomendasiUtama] = useState<
@@ -738,8 +734,8 @@ export default function FormPenilaianKinerjaView({
                     onChange={(e) => setKelebihan(e.target.value)}
                     disabled={readOnly}
                     rows={2}
-                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed"
-                    placeholder="Tuliskan keunggulan, pencapaian, dan sikap kerja positif pegawai..."
+                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed placeholder:text-slate-400"
+                    placeholder="Contoh: Disiplin, teliti, responsif terhadap pasien & rekan kerja..."
                   />
                 </div>
 
@@ -753,8 +749,8 @@ export default function FormPenilaianKinerjaView({
                     onChange={(e) => setKekurangan(e.target.value)}
                     disabled={readOnly}
                     rows={2}
-                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed"
-                    placeholder="Tuliskan aspek yang perlu peningkatan atau pembinaan lebih lanjut..."
+                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed placeholder:text-slate-400"
+                    placeholder="Contoh: Perlu peningkatan manajemen waktu saat beban unit padat..."
                   />
                 </div>
 
@@ -768,8 +764,8 @@ export default function FormPenilaianKinerjaView({
                     onChange={(e) => setPelatihan(e.target.value)}
                     disabled={readOnly}
                     rows={2}
-                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed"
-                    placeholder="Rekomendasi workshop, seminar klinis, atau pelatihan teknis..."
+                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed placeholder:text-slate-400"
+                    placeholder="Contoh: Pelatihan Service Excellence, BTCLS, atau Komunikasi Efektif RS..."
                   />
                 </div>
 
@@ -783,8 +779,8 @@ export default function FormPenilaianKinerjaView({
                     onChange={(e) => setCatatanSaran(e.target.value)}
                     disabled={readOnly}
                     rows={2}
-                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed"
-                    placeholder="Catatan penutup mengenai kelayakan dan integritas kerja pegawai..."
+                    className="w-full text-xs p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 focus:bg-white focus:border-[#0173b6] focus:ring-2 focus:ring-[#0173b6]/20 outline-none transition-all font-medium leading-relaxed placeholder:text-slate-400"
+                    placeholder="Contoh: Layak dipertahankan / direkomendasikan perpanjang kontrak dengan catatan..."
                   />
                 </div>
               </div>

@@ -40,6 +40,7 @@ import {
   Pencil,
   Eye,
   BadgeCheck,
+  MoreVertical,
 } from "lucide-react";
 
 type FormOption = { value: string; label: string };
@@ -945,100 +946,123 @@ export default function KontrakPegawaiPage() {
 
                       {/* Aksi */}
                       <td className="px-6 py-4 text-center">
-                        <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                        <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
                           {employee.statusPenilaian === "SELESAI" ? (
                             !employee.isDitindaklanjuti || currentUserInfo.isHCAdmin ? (
+                              <div className="tooltip tooltip-top" data-tip="Edit Nilai Evaluasi">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsFormReadOnly(false);
+                                    setActiveKaryawanForm(employee);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                  aria-label="Edit Nilai Evaluasi"
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="tooltip tooltip-top" data-tip="Lihat Nilai Evaluasi">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsFormReadOnly(true);
+                                    setActiveKaryawanForm(employee);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                  aria-label="Lihat Nilai Evaluasi"
+                                >
+                                  <Eye size={16} />
+                                </button>
+                              </div>
+                            )
+                          ) : (
+                            <div className="tooltip tooltip-top" data-tip="Isi Form Nilai">
                               <button
                                 type="button"
                                 onClick={() => {
                                   setIsFormReadOnly(false);
                                   setActiveKaryawanForm(employee);
                                 }}
-                                className="btn btn-outline border-slate-300 hover:border-[#0173b6] hover:bg-[#0173b6] hover:text-white text-slate-700 btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
-                                title="Edit Hasil Penilaian Kinerja"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                aria-label="Isi Form Nilai"
                               >
-                                <Pencil size={12} />
-                                <span>Edit Nilai</span>
+                                <FileSignature size={16} />
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsFormReadOnly(true);
-                                  setActiveKaryawanForm(employee);
-                                }}
-                                className="btn btn-ghost btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg text-slate-600"
-                                title="Lihat Hasil Penilaian Kinerja"
-                              >
-                                <Eye size={13} />
-                                <span>Lihat Nilai</span>
-                              </button>
-                            )
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsFormReadOnly(false);
-                                setActiveKaryawanForm(employee);
-                              }}
-                              className="btn btn-primary btn-xs gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
-                              title="Buka Form Penilaian Kinerja"
-                            >
-                              <FileSignature size={13} />
-                              <span>Form Nilai</span>
-                            </button>
+                            </div>
                           )}
 
                           {currentUserInfo.isHCAdmin &&
                             employee.statusPenilaian === "SELESAI" &&
                             !employee.isDitindaklanjuti && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenTindakLanjut(employee)}
-                                className="btn btn-xs bg-emerald-600 hover:bg-emerald-700 text-white border-0 gap-1 font-bold uppercase tracking-wider rounded-lg shadow-2xs active:scale-[0.98]"
-                                title="Tindak Lanjuti & Perpanjang Kontrak"
-                              >
-                                <BadgeCheck size={13} />
-                                <span>Tindak Lanjut</span>
-                              </button>
+                              <div className="tooltip tooltip-top" data-tip="Tindak Lanjut Kontrak">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenTindakLanjut(employee)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                  aria-label="Tindak Lanjut Kontrak"
+                                >
+                                  <BadgeCheck size={16} />
+                                </button>
+                              </div>
                             )}
 
                           <div className="tooltip tooltip-top" data-tip="Kirim Link ke Penilai">
                             <button
                               type="button"
                               onClick={() => handleOpenSingleBlast(employee)}
-                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                              aria-label="Kirim Link ke Penilai"
                             >
                               <Mail size={16} />
                             </button>
                           </div>
 
-                          <div className="tooltip tooltip-top" data-tip="Salin Magic Link">
-                            <button
-                              type="button"
-                              onClick={(e) => handleCopyMagicLink(employee.magicLinkToken, e)}
-                              className={`p-1.5 rounded-lg transition-colors ${
-                                copiedToken === employee.magicLinkToken
-                                  ? "text-emerald-600 bg-emerald-50"
-                                  : "text-slate-500 hover:text-primary hover:bg-slate-50"
-                              }`}
+                          <div className="dropdown dropdown-end">
+                            <div className="tooltip tooltip-top" data-tip="Opsi Lainnya">
+                              <button
+                                type="button"
+                                tabIndex={0}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                aria-label="Opsi Lainnya"
+                              >
+                                <MoreVertical size={16} />
+                              </button>
+                            </div>
+                            <ul
+                              tabIndex={0}
+                              className="dropdown-content menu p-1.5 shadow-xl bg-white rounded-xl border border-slate-200 w-52 z-30 text-left text-xs font-semibold text-slate-700"
                             >
-                              {copiedToken === employee.magicLinkToken ? (
-                                <Check size={16} />
-                              ) : (
-                                <Copy size={16} />
-                              )}
-                            </button>
-                          </div>
-
-                          <div className="tooltip tooltip-top" data-tip="Buka di Tab Baru">
-                            <Link
-                              href={`/penilaian-kinerja/${employee.magicLinkToken}`}
-                              target="_blank"
-                              className="p-1.5 rounded-lg text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition-colors"
-                            >
-                              <ExternalLink size={16} />
-                            </Link>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleCopyMagicLink(employee.magicLinkToken, e)}
+                                  className="flex items-center gap-2 rounded-lg hover:bg-slate-100 hover:text-slate-900"
+                                >
+                                  {copiedToken === employee.magicLinkToken ? (
+                                    <Check size={14} className="text-slate-700" />
+                                  ) : (
+                                    <Copy size={14} />
+                                  )}
+                                  <span>
+                                    {copiedToken === employee.magicLinkToken
+                                      ? "Tautan Tersalin"
+                                      : "Salin Magic Link"}
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <Link
+                                  href={`/penilaian-kinerja/${employee.magicLinkToken}`}
+                                  target="_blank"
+                                  className="flex items-center gap-2 rounded-lg hover:bg-slate-100 hover:text-slate-900"
+                                >
+                                  <ExternalLink size={14} />
+                                  <span>Buka Form di Tab Baru</span>
+                                </Link>
+                              </li>
+                            </ul>
                           </div>
                         </div>
                       </td>
