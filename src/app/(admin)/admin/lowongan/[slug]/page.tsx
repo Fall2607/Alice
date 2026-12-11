@@ -49,9 +49,12 @@ import {
   BadgeCheck,
   Printer,
   QrCode,
+  CalendarClock,
+  Copy,
 } from "lucide-react";
 
 import JobQrModal from "@/app/components/admin/JobQrModal";
+import CandidateProfileModal from "@/app/components/admin/CandidateProfileModal";
 
 import AssessmentSelector from "@/app/components/admin/AssessmentSelector";
 import EssayBundleSelector from "@/app/components/admin/EssayBundleSelector";
@@ -104,6 +107,13 @@ interface ApplicantSummary {
   suitability_match?: string | number;
   application_status_id?: string;
   assessment_session_status?: string | null;
+  assessment_valid_from?: string | null;
+  assessment_expires_at?: string | null;
+  assessment_token?: string | null;
+  assessment_access_code?: string | null;
+  pg_score?: number | string | null;
+  pg_correct_count?: number | null;
+  pg_total_questions?: number | null;
   essay_submitted?: boolean;
   essay_review_decision?: string | null;
   essay_reviewed_by_name?: string | null;
@@ -244,8 +254,26 @@ export default function DetailLowonganPage() {
   // Detail Modal states
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [selectedAssessmentId, setSelectedAssessmentId] = useState<string | null>(null);
+  const [assessmentModalTab, setAssessmentModalTab] = useState<"all" | "pg" | "essay">("all");
   const [candidateDetail, setCandidateDetail] = useState<any>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+
+  // Reset magic link validation modal
+  const [resetLinkModal, setResetLinkModal] = useState<{
+    isOpen: boolean;
+    applicant: ApplicantSummary | null;
+    scheduledDate: string;
+    regenerateCode: boolean;
+    resendEmail: boolean;
+    isSubmitting: boolean;
+  }>({
+    isOpen: false,
+    applicant: null,
+    scheduledDate: "",
+    regenerateCode: false,
+    resendEmail: true,
+    isSubmitting: false,
+  });
 
   // Score details modal
   const [scoreModal, setScoreModal] = useState<{
@@ -547,7 +575,11 @@ export default function DetailLowonganPage() {
   };
 
   // --- VIEW ASSESSMENT RESULTS ---
-  const handleViewAssessment = async (candidateId: string) => {
+  const handleViewAssessment = async (
+    candidateId: string,
+    initialTab: "all" | "pg" | "essay" = "all"
+  ) => {
+    setAssessmentModalTab(initialTab);
     setSelectedAssessmentId(candidateId);
     setIsLoadingDetail(true);
     try {
@@ -563,6 +595,69 @@ export default function DetailLowonganPage() {
       showErrorToast("Gagal memuat laporan hasil psikometri kandidat.");
     } finally {
       setIsLoadingDetail(false);
+    }
+  };
+
+  const handleOpenResetLinkModal = (applicant: ApplicantSummary) => {
+    const todayStr = new Date().toISOString().split("T")[0];
+    setResetLinkModal({
+      isOpen: true,
+      applicant,
+      scheduledDate: todayStr,
+      regenerateCode: false,
+      resendEmail: true,
+      isSubmitting: false,
+    });
+  };
+
+  const handleSubmitResetLink = async () => {
+    const target = resetLinkModal.applicant;
+    if (!target || !resetLinkModal.scheduledDate) {
+      showErrorToast("Tanggal pelaksanaan baru wajib ditentukan.");
+      return;
+    }
+
+    setResetLinkModal((prev) => ({ ...prev, isSubmitting: true }));
+    try {
+      const res = await fetch("/api/assessment/reset-validation", {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          candidate_id: target.id,
+          job_opening_id: slug,
+          scheduled_date: resetLinkModal.scheduledDate,
+          regenerate_code: resetLinkModal.regenerateCode,
+          resend_email: resetLinkModal.resendEmail,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Gagal mengatur ulang validasi magic link.");
+      }
+
+      setApplicants((prev) =>
+        prev.map((app) =>
+          app.id === target.id
+            ? {
+                ...app,
+                status:
+                  ["ACCEPTED", "REJECTED", "COMPLETED"].includes((app.status || "").toUpperCase())
+                    ? app.status
+                    : "ASSESSMENT",
+                assessment_session_status: data.session?.status || "INVITED",
+                assessment_valid_from: data.session?.valid_from || app.assessment_valid_from,
+                assessment_expires_at: data.session?.expires_at || app.assessment_expires_at,
+                assessment_access_code: data.session?.access_code || app.assessment_access_code,
+              }
+            : app
+        )
+      );
+      showSuccessToast(data.message || "Validasi magic link berhasil diperbarui.");
+      setResetLinkModal((prev) => ({ ...prev, isOpen: false, isSubmitting: false }));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal mengatur ulang validasi magic link.";
+      showErrorToast(msg);
+      setResetLinkModal((prev) => ({ ...prev, isSubmitting: false }));
     }
   };
 
@@ -1081,42 +1176,105 @@ export default function DetailLowonganPage() {
 
                           {/* Status Pipeline */}
                           <td className="px-6 py-4">
-                            <span
-                              className={`inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full ${
-                                applicant.status?.toUpperCase() === "ACCEPTED"
-                                  ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                  : applicant.status?.toUpperCase() === "REJECTED"
-                                  ? "bg-rose-100 text-rose-800 border border-rose-200"
-                                  : applicant.status?.toUpperCase() === "ASSESSMENT"
-                                  ? "bg-indigo-100 text-indigo-800 border border-indigo-200"
-                                  : "bg-amber-100 text-amber-800 border border-amber-200"
-                              }`}
-                            >
-                              {applicant.status || "SUBMITTED"}
-                            </span>
+                            {(() => {
+                              const rawStatus = (applicant.status || "SUBMITTED").toUpperCase();
+                              const isSessionDone =
+                                rawStatus === "COMPLETED" ||
+                                (rawStatus === "ASSESSMENT" &&
+                                  (applicant.assessment_session_status || "").toUpperCase() === "COMPLETED");
+                              if (rawStatus === "ACCEPTED") {
+                                return (
+                                  <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    Diterima
+                                  </span>
+                                );
+                              }
+                              if (rawStatus === "REJECTED") {
+                                return (
+                                  <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                                    Ditolak
+                                  </span>
+                                );
+                              }
+                              if (isSessionDone) {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                                    <CheckCircle2 size={12} /> Selesai Test
+                                  </span>
+                                );
+                              }
+                              if (rawStatus === "ASSESSMENT") {
+                                const sess = (applicant.assessment_session_status || "").toUpperCase();
+                                return (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                      Tahap Test
+                                    </span>
+                                    {sess === "EXPIRED" && (
+                                      <span className="text-[10px] font-bold text-rose-600">
+                                        Link Kedaluwarsa
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                  Menunggu Berkas
+                                </span>
+                              );
+                            })()}
                           </td>
 
-                          {/* Evaluasi Essay */}
+                          {/* Evaluasi Essay & PG */}
                           <td className="px-6 py-4">
-                            {applicant.essay_review_decision === "LOLOS" ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <Check size={11} strokeWidth={3} /> Lolos Essay
-                              </span>
-                            ) : applicant.essay_review_decision === "TIDAK_LOLOS" ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
-                                <X size={11} strokeWidth={3} /> Tidak Lolos
-                              </span>
-                            ) : applicant.essay_submitted ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
-                                <Clock size={11} /> Perlu Review
-                              </span>
-                            ) : applicant.essay_required ? (
-                              <span className="text-[11px] font-medium text-slate-400">
-                                Menunggu Jawaban
-                              </span>
-                            ) : (
-                              <span className="text-slate-300 font-bold">-</span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {applicant.essay_review_decision === "LOLOS" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                                  title="Klik untuk lihat atau ubah penilaian essay"
+                                >
+                                  <Check size={11} strokeWidth={3} /> Lolos Essay
+                                </button>
+                              ) : applicant.essay_review_decision === "TIDAK_LOLOS" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
+                                  title="Klik untuk lihat atau ubah penilaian essay"
+                                >
+                                  <X size={11} strokeWidth={3} /> Tidak Lolos
+                                </button>
+                              ) : applicant.essay_submitted ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
+                                  title="Klik untuk menilai jawaban essay kandidat"
+                                >
+                                  <Clock size={11} /> Perlu Review
+                                </button>
+                              ) : applicant.essay_required ? (
+                                <span className="text-[11px] font-medium text-slate-400">
+                                  Menunggu Jawaban
+                                </span>
+                              ) : applicant.pg_score === null || applicant.pg_score === undefined ? (
+                                <span className="text-slate-300 font-bold">-</span>
+                              ) : null}
+
+                              {applicant.pg_score !== null && applicant.pg_score !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewAssessment(applicant.id, "pg")}
+                                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-sky-50 text-[#0173b6] border border-sky-200 hover:bg-sky-100 transition-colors cursor-pointer"
+                                  title="Klik untuk melihat rincian hasil Tes Pilihan Ganda"
+                                >
+                                  PG: {Math.round(Number(applicant.pg_score))}
+                                </button>
+                              )}
+                            </div>
                           </td>
 
                           {/* Kecocokan Skor */}
@@ -1206,6 +1364,23 @@ export default function DetailLowonganPage() {
                                 </>
                               )}
 
+                              {/* Tombol Setting Ulang Validasi Magic Link (Khusus HC bila belum COMPLETED) */}
+                              {canManageLowongan &&
+                                Boolean(applicant.assessment_session_status) &&
+                                (applicant.assessment_session_status || "").toUpperCase() !== "COMPLETED" &&
+                                !["ACCEPTED", "REJECTED", "COMPLETED"].includes(
+                                  (applicant.status || "").toUpperCase()
+                                ) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenResetLinkModal(applicant)}
+                                    className="p-1.5 rounded-lg text-amber-600 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
+                                    title="Setting Ulang Validasi Magic Link / Jadwal Ujian"
+                                  >
+                                    <CalendarClock size={16} />
+                                  </button>
+                                )}
+
                               {/* Tombol Laporan Psikometri / Essay jika sudah ada */}
                               {(applicant.status?.toUpperCase() === "ASSESSMENT" ||
                                 applicant.status?.toUpperCase() === "COMPLETED" ||
@@ -1214,9 +1389,9 @@ export default function DetailLowonganPage() {
                                 applicant.essay_submitted ||
                                 Boolean(applicant.assessment_session_status)) && (
                                 <button
-                                  onClick={() => handleViewAssessment(applicant.id)}
+                                  onClick={() => handleViewAssessment(applicant.id, "all")}
                                   className="p-1.5 rounded-lg text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-                                  title="Lihat Laporan Psikometri & Evaluasi Essay"
+                                  title="Lihat Laporan Psikometri, PG & Evaluasi Essay"
                                 >
                                   <ClipboardList size={16} />
                                 </button>
@@ -1262,184 +1437,12 @@ export default function DetailLowonganPage() {
       {/* ======================================================== */}
       {/* MODAL 1: PROFIL KANDIDAT LENGKAP */}
       {/* ======================================================== */}
-      <StandardModal
+      <CandidateProfileModal
         isOpen={!!selectedCandidateId}
+        isLoading={isLoadingDetail}
+        candidateDetail={candidateDetail}
         onClose={() => setSelectedCandidateId(null)}
-        title="Berkas Profil Pelamar Kerja"
-        subtitle="Verifikasi riwayat pendidikan, pengalaman kerja, dan berkas persyaratan"
-        size="5xl"
-      >
-        {isLoadingDetail ? (
-          <div className="p-16 text-center">
-            <Loader2 className="animate-spin text-primary mx-auto mb-3" size={32} />
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Menyinkronkan Berkas Identitas...
-            </p>
-          </div>
-        ) : candidateDetail ? (
-          <div className="space-y-6">
-            {/* Header Profil Singkat */}
-            <div className="bg-slate-50/80 rounded-2xl p-5 border border-slate-200/80 flex flex-col sm:flex-row items-center sm:items-start gap-5">
-              <div className="w-20 h-20 bg-white rounded-2xl border-2 border-slate-200 shadow-xs flex items-center justify-center shrink-0 overflow-hidden relative">
-                {candidateDetail.documents?.pas_foto_url ? (
-                  <Image
-                    src={candidateDetail.documents.pas_foto_url}
-                    alt="Foto Profil"
-                    fill
-                    className="object-cover"
-                  />
-                ) : (
-                  <User size={36} className="text-slate-300" />
-                )}
-              </div>
-
-              <div className="flex-1 text-center sm:text-left space-y-1">
-                <h3 className="text-xl font-bold text-slate-900 tracking-tight">
-                  {candidateDetail.nama}
-                </h3>
-                <div className="flex flex-wrap justify-center sm:justify-start gap-x-5 gap-y-1 text-xs text-slate-600 font-medium">
-                  <span className="flex items-center gap-1.5">
-                    <Mail size={13} className="text-primary" /> {candidateDetail.email}
-                  </span>
-                  <span className="flex items-center gap-1.5 font-mono tabular-nums">
-                    <Phone size={13} className="text-emerald-600" /> {candidateDetail.no_whatsapp}
-                  </span>
-                </div>
-                <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-700">
-                    <Heart size={11} className="text-rose-500" /> {candidateDetail.status_pernikahan || "Lajang"}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-700">
-                    <Target size={11} className="text-primary" /> {candidateDetail.agama || "-"}
-                  </span>
-                  {candidateDetail.tanggal_lahir && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-primary border border-blue-200/60 font-mono tabular-nums">
-                      {new Date().getFullYear() - new Date(candidateDetail.tanggal_lahir).getFullYear()} Tahun
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Grid Detail Riwayat */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Pengalaman Kerja */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
-                <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Briefcase size={14} className="text-primary" />
-                  <span>Riwayat Pengalaman Kerja</span>
-                </h4>
-                <div className="space-y-3">
-                  {candidateDetail.experience?.length > 0 ? (
-                    candidateDetail.experience.map((exp: any, i: number) => (
-                      <div key={i} className="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
-                        <p className="font-bold text-slate-800 text-xs">{exp.jabatan_terakhir}</p>
-                        <p className="text-primary font-semibold text-[11px] mt-0.5">{exp.nama_instansi}</p>
-                        <p className="text-[10px] font-mono tabular-nums text-slate-400 mt-1">
-                          {exp.tahun_mulai} — {exp.tahun_selesai}
-                        </p>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs italic text-slate-400 py-3">Belum ada riwayat pengalaman kerja.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Pendidikan Terakhir */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
-                <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <GraduationCap size={15} className="text-emerald-600" />
-                  <span>Pendidikan Terakhir</span>
-                </h4>
-                <div className="space-y-3">
-                  {candidateDetail.education?.formal?.length > 0 ? (
-                    candidateDetail.education.formal.map((edu: any, i: number) => (
-                      <div key={i} className="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
-                        <p className="font-bold text-slate-800 text-xs">{edu.nama_sekolah}</p>
-                        <div className="flex items-center gap-3 mt-1 text-[11px]">
-                          <span className="text-emerald-700 font-semibold font-mono tabular-nums">
-                            Lulus {edu.tahun_lulus}
-                          </span>
-                          {edu.ipk && (
-                            <span className="font-mono tabular-nums font-bold px-1.5 py-0.5 bg-white border border-slate-200 rounded text-slate-700">
-                              IPK: {edu.ipk}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs italic text-slate-400 py-3">Belum ada data pendidikan.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Data Keluarga */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
-                <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Users size={14} className="text-purple-600" />
-                  <span>Keluarga Inti</span>
-                </h4>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ayah</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">{candidateDetail.parents?.nama_ayah || "-"}</p>
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ibu</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">{candidateDetail.parents?.nama_ibu || "-"}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Dokumen & Berkas Pendukung */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
-                <h4 className="text-xs font-bold text-primary-dark uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Paperclip size={14} className="text-amber-600" />
-                  <span>Berkas &amp; Lampiran Lamaran</span>
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {candidateDetail.documents &&
-                  Object.entries(candidateDetail.documents).some(
-                    ([k, v]) => v && !k.includes("id") && !k.includes("candidate")
-                  ) ? (
-                    Object.entries(candidateDetail.documents).map(([k, v]) => {
-                      if (!v || k.includes("id") || k.includes("candidate")) return null;
-                      const label = k.replace("_url", "").replace(/_/g, " ").toUpperCase();
-                      return (
-                        <a
-                          key={k}
-                          href={v as string}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-2.5 bg-slate-50 hover:bg-primary hover:text-white border border-slate-200/70 rounded-xl flex items-center justify-between text-xs font-semibold text-slate-700 transition-colors group"
-                        >
-                          <span className="truncate pr-2">{label}</span>
-                          <Download size={13} className="shrink-0 text-slate-400 group-hover:text-white" />
-                        </a>
-                      );
-                    })
-                  ) : (
-                    <p className="text-xs italic text-slate-400 py-3 col-span-2">Belum ada dokumen yang diunggah.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Footer Aksi */}
-            <div className="pt-4 border-t border-slate-200 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedCandidateId(null)}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                Tutup Berkas
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </StandardModal>
+      />
 
       {/* ======================================================== */}
       {/* MODAL 2: LAPORAN HASIL ASSESSMENT PSIKOMETRI & ESSAY */}
@@ -1496,7 +1499,68 @@ export default function DetailLowonganPage() {
               </div>
             </div>
 
+            {/* Navigasi Cepat Modul Laporan (Psikometri / PG / Essay) */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+              <button
+                type="button"
+                onClick={() => setAssessmentModalTab("all")}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                  assessmentModalTab === "all"
+                    ? "bg-primary text-white shadow-xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                Semua Modul
+              </button>
+              {(candidateDetail.assessment_results.pg_required ||
+                candidateDetail.assessment_results.pg) && (
+                <button
+                  type="button"
+                  onClick={() => setAssessmentModalTab("pg")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    assessmentModalTab === "pg"
+                      ? "bg-primary text-white shadow-xs"
+                      : "bg-sky-50 text-[#0173b6] border border-sky-200 hover:bg-sky-100"
+                  }`}
+                >
+                  <span>Tes Pilihan Ganda (PG)</span>
+                  {candidateDetail.assessment_results.pg && (
+                    <span className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/80 text-[#0173b6] text-[10px]">
+                      {Math.round(Number(candidateDetail.assessment_results.pg.score ?? 0))}
+                    </span>
+                  )}
+                </button>
+              )}
+              {(candidateDetail.assessment_results.essay_required ||
+                candidateDetail.assessment_results.essay) && (
+                <button
+                  type="button"
+                  onClick={() => setAssessmentModalTab("essay")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    assessmentModalTab === "essay"
+                      ? "bg-primary text-white shadow-xs"
+                      : "bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  <span>Penilaian Tes Essay</span>
+                  {candidateDetail.assessment_results.essay?.review_decision ? (
+                    <span className="px-1.5 py-0.5 rounded bg-white/80 text-emerald-700 text-[10px]">
+                      {candidateDetail.assessment_results.essay.review_decision === "LOLOS"
+                        ? "Lolos"
+                        : "Tidak Lolos"}
+                    </span>
+                  ) : candidateDetail.assessment_results.essay ? (
+                    <span className="px-1.5 py-0.5 rounded bg-white/80 text-amber-700 text-[10px]">
+                      Perlu Review
+                    </span>
+                  ) : null}
+                </button>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {assessmentModalTab === "all" && (
+              <>
               {/* MBTI Card */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1705,10 +1769,13 @@ export default function DetailLowonganPage() {
                   <p className="text-xs italic text-slate-400 py-3">Belum menyelesaikan ujian CFIT.</p>
                 )}
               </div>
+              </>
+              )}
 
               {/* Hasil Tes Pilihan Ganda (PG) Eksklusif (Full Width) */}
-              {(candidateDetail.assessment_results.pg_required ||
-                candidateDetail.assessment_results.pg) && (
+              {(assessmentModalTab === "all" || assessmentModalTab === "pg") &&
+                (candidateDetail.assessment_results.pg_required ||
+                  candidateDetail.assessment_results.pg) && (
                 <div className="col-span-1 md:col-span-2">
                   <PgResultPanel
                     pgResult={(candidateDetail.assessment_results.pg as PgResultRecord | null) ?? null}
@@ -1719,6 +1786,7 @@ export default function DetailLowonganPage() {
               )}
 
               {/* Evaluasi Essay Panel (Full Width) */}
+              {(assessmentModalTab === "all" || assessmentModalTab === "essay") && (
               <div className="col-span-1 md:col-span-2">
                 <EssayReviewPanel
                   essayResult={(candidateDetail.assessment_results.essay as EssayResultRecord | null) ?? null}
@@ -1755,6 +1823,7 @@ export default function DetailLowonganPage() {
                   }}
                 />
               </div>
+              )}
             </div>
 
             {/* Footer Tutup & Cetak */}
@@ -1941,6 +2010,150 @@ export default function DetailLowonganPage() {
             </button>
           </div>
         </div>
+      </StandardModal>
+
+      <StandardModal
+        isOpen={resetLinkModal.isOpen}
+        onClose={() =>
+          !resetLinkModal.isSubmitting &&
+          setResetLinkModal((prev) => ({ ...prev, isOpen: false }))
+        }
+        title="Setting Ulang Validasi Magic Link Ujian"
+        subtitle="Perbarui tanggal berlaku link ujian apabila kandidat melewati jadwal tes sebelumnya"
+        size="md"
+      >
+        {resetLinkModal.applicant && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 text-sm">
+                  {resetLinkModal.applicant.nama}
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                    (resetLinkModal.applicant.assessment_session_status || "").toUpperCase() ===
+                    "EXPIRED"
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  }`}
+                >
+                  {resetLinkModal.applicant.assessment_session_status || "INVITED"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-600">
+                <div>
+                  <span className="text-slate-400 block">Jadwal Sebelumnya</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-800">
+                    {formatDateIndonesia(resetLinkModal.applicant.assessment_expires_at)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Kode Akses Saat Ini</span>
+                  <span className="font-mono tabular-nums font-bold text-[#0173b6]">
+                    {resetLinkModal.applicant.assessment_access_code || "-"}
+                  </span>
+                </div>
+              </div>
+              {resetLinkModal.applicant.assessment_token && (
+                <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-slate-500 truncate">
+                    /assessment/{resetLinkModal.applicant.assessment_token}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/assessment/${resetLinkModal.applicant?.assessment_token}`;
+                      navigator.clipboard?.writeText(url);
+                      showSuccessToast("Tautan ujian disalin ke clipboard.");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <Copy size={12} /> Salin Link
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Tanggal Pelaksanaan Baru <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="date"
+                  min={new Date().toISOString().split("T")[0]}
+                  value={resetLinkModal.scheduledDate}
+                  onChange={(e) =>
+                    setResetLinkModal((prev) => ({
+                      ...prev,
+                      scheduledDate: e.target.value,
+                    }))
+                  }
+                  className="w-full h-[42px] pl-9 pr-3 bg-slate-50/80 border border-slate-200/90 rounded-xl text-xs font-semibold font-mono tabular-nums text-slate-800 focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
+                  required
+                />
+                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resetLinkModal.regenerateCode}
+                  onChange={(e) =>
+                    setResetLinkModal((prev) => ({
+                      ...prev,
+                      regenerateCode: e.target.checked,
+                    }))
+                  }
+                  className="checkbox checkbox-sm checkbox-primary rounded"
+                />
+                <span>Buat Kode Akses (OTP 6 Digit) baru</span>
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resetLinkModal.resendEmail}
+                  onChange={(e) =>
+                    setResetLinkModal((prev) => ({
+                      ...prev,
+                      resendEmail: e.target.checked,
+                    }))
+                  }
+                  className="checkbox checkbox-sm checkbox-primary rounded"
+                />
+                <span>Kirim ulang email pembaruan jadwal ke kandidat</span>
+              </label>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={resetLinkModal.isSubmitting}
+                onClick={() =>
+                  setResetLinkModal((prev) => ({ ...prev, isOpen: false }))
+                }
+                className="px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={resetLinkModal.isSubmitting}
+                onClick={handleSubmitResetLink}
+                className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2.5 px-5 min-h-[44px] rounded-xl shadow-xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              >
+                {resetLinkModal.isSubmitting ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <CalendarClock size={15} />
+                )}
+                <span>Aktifkan Ulang Validasi</span>
+              </button>
+            </div>
+          </div>
+        )}
       </StandardModal>
 
       <JobQrModal

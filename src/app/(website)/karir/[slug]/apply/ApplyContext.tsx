@@ -71,6 +71,8 @@ type ApplyState = {
   assessmentAnswers: Record<string, any>; // NEW: State untuk Assessment
   existingDocs?: Record<string, boolean>; // NEW: To track already uploaded docs via OTP
   loadedFromOtp?: boolean; // Penanda pelamar memuat/mengedit data melalui OTP "Gunakan Data Lama"
+  referralSource?: string;
+  referralSourceOther?: string;
 };
 
 type ApplyContextType = {
@@ -105,6 +107,8 @@ type ApplyContextType = {
 
   // NEW: Assessment Action
   setAssessmentAnswer: (questionId: string, value: any) => void;
+  setReferralSource: (source: string) => void;
+  setReferralSourceOther: (other: string) => void;
 
   bulkSetData: (data: Partial<ApplyState>) => void;
 
@@ -131,7 +135,7 @@ const makeId = (p = "") => `${Date.now().toString(36)}-${Math.random().toString(
 
 const initialState: ApplyState = {
   identity: {
-    fullName: "", email: "", whatsapp: "", birthPlace: "", birthDate: "", ethnicity: "", religion: "", ktp: "", address: "", maritalStatus: "",
+    fullName: "", email: "", whatsapp: "", birthPlace: "", birthDate: "", ethnicity: "", religion: "", ktp: "", noStr: "", address: "", maritalStatus: "",
     spouseName: "", spouseBirthPlace: "", spouseBirthDate: "", childrenCount: "", spousePhone: "",
     fatherName: "", fatherJob: "", fatherPhone: "", motherName: "", motherJob: "", motherPhone: "",
   },
@@ -142,6 +146,8 @@ const initialState: ApplyState = {
   documents: defaultDocuments,
   otherDocuments: [], // Inisialisasi array kosong agar tidak undefined
   assessmentAnswers: {}, // NEW: Inisialisasi awal empty object
+  referralSource: "",
+  referralSourceOther: "",
 };
 
 const STORAGE_KEY = "apply_form_v2";
@@ -227,6 +233,14 @@ export const ApplyProvider = ({ children }: { children: React.ReactNode }) => {
     }));
   };
 
+  const setReferralSource = (source: string) => {
+    setState((s) => ({ ...s, referralSource: source }));
+  };
+
+  const setReferralSourceOther = (other: string) => {
+    setState((s) => ({ ...s, referralSourceOther: other }));
+  };
+
   const resetAll = () => {
     setState(initialState);
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
@@ -237,7 +251,7 @@ export const ApplyProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   return (
-    <ApplyContext.Provider value={{ state, setIdentityField, addSibling, updateSibling, removeSibling, addEducationFormal, updateEducationFormal, removeEducationFormal, addEducationNonFormal, updateEducationNonFormal, removeEducationNonFormal, addExperience, updateExperience, removeExperience, setDocumentFile, addOtherDocument, updateOtherDocument, removeOtherDocument, setAssessmentAnswer, resetAll, bulkSetData }}>
+    <ApplyContext.Provider value={{ state, setIdentityField, addSibling, updateSibling, removeSibling, addEducationFormal, updateEducationFormal, removeEducationFormal, addEducationNonFormal, updateEducationNonFormal, removeEducationNonFormal, addExperience, updateExperience, removeExperience, setDocumentFile, addOtherDocument, updateOtherDocument, removeOtherDocument, setAssessmentAnswer, setReferralSource, setReferralSourceOther, resetAll, bulkSetData }}>
       {children}
     </ApplyContext.Provider>
   );

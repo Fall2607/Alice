@@ -1732,7 +1732,7 @@ export default function ApprovalCutiPage() {
                                           tanggal_selesai: cuti.tanggal_selesai,
                                           jumlah_hari: cuti.jumlah_hari,
                                           alasan: cuti.alasan,
-                                          is_potong_saldo: cuti.is_potong_saldo,
+                                          is_potong_saldo: cuti.is_potong_saldo ?? undefined,
                                         });
                                         setIsModalHistoryOpen(false);
                                         setAdjustTargetKaryawan(selectedKaryawan);

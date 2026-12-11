@@ -1,15 +1,70 @@
 // File: src/app/karir/[slug]/apply/step6/page.tsx
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { 
   User, Phone, Briefcase, GraduationCap, Users, FileText, 
   CheckCircle, Edit2, Heart, School, BookOpen, ChevronDown, 
-  ChevronUp, ArrowLeft, Send, AlertCircle, Clock, MapPin, Loader2, Paperclip
+  ChevronUp, ArrowLeft, Send, AlertCircle, Clock, MapPin, Loader2, Paperclip, Megaphone, PenLine
 } from "lucide-react";
+import Select, { type StylesConfig } from "react-select";
 import { useApply } from "../ApplyContext";
-import { showSuccessToast, showErrorToast } from "@/app/components/admin/Alert"; // Pastikan path benar
+import { showSuccessToast, showErrorToast } from "@/app/components/admin/Alert";
+
+interface ReferralOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+const REFERRAL_SOURCE_OPTIONS: readonly ReferralOption[] = [
+  { value: "Instagram", label: "Instagram" },
+  { value: "Facebook", label: "Facebook" },
+  { value: "Linked In", label: "Linked In" },
+  { value: "Glints", label: "Glints" },
+  { value: "Karyawan Avisena", label: "Karyawan Avisena" },
+  { value: "Grup Alumni", label: "Grup Alumni" },
+  { value: "Grup Telegram", label: "Grup Telegram" },
+  { value: "Lainnya", label: "Lainnya" },
+];
+
+const referralSelectStyles: StylesConfig<ReferralOption, false> = {
+  control: (base, state) => ({
+    ...base,
+    backgroundColor: state.isFocused ? "#ffffff" : "#f8fafc",
+    borderColor: state.isFocused ? "#0173b6" : "#e2e8f0",
+    boxShadow: state.isFocused ? "0 0 0 2px rgba(1, 115, 182, 0.15)" : "none",
+    minHeight: "46px",
+    padding: "2px 8px",
+    borderRadius: "0.75rem",
+    cursor: "pointer",
+    fontSize: "0.875rem",
+    fontWeight: 600,
+    color: "#0f172a",
+    "&:hover": {
+      borderColor: "#0173b6",
+    },
+  }),
+  menu: (base) => ({
+    ...base,
+    zIndex: 50,
+    borderRadius: "0.875rem",
+    overflow: "hidden",
+    boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.12)",
+    border: "1px solid #e2e8f0",
+    padding: "6px",
+  }),
+  option: (base, state) => ({
+    ...base,
+    backgroundColor: state.isSelected ? "#0173b6" : state.isFocused ? "#f0f7fc" : "#ffffff",
+    color: state.isSelected ? "#ffffff" : "#1e293b",
+    fontWeight: state.isSelected ? 700 : 600,
+    borderRadius: "0.5rem",
+    cursor: "pointer",
+    padding: "10px 12px",
+    fontSize: "0.875rem",
+  }),
+};
 
 // Helper untuk format tanggal
 const formatDate = (dateStr: string) => {
@@ -63,12 +118,39 @@ export default function Step6Page() {
   const router = useRouter();
   const params = useParams();
   const slug = params?.slug as string;
-  const { state, resetAll } = useApply();
+  const { state, setReferralSource, setReferralSourceOther, resetAll } = useApply();
   
   const [isAgreed, setIsAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadingText, setLoadingText] = useState("");
+  const [jobCategory, setJobCategory] = useState<string>("");
   const submitLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    fetch(`/api/job-openings/${encodeURIComponent(slug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setJobCategory(String(data.category || ""));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  const isMedisJob = jobCategory.trim().toLowerCase() === "medis";
+
+  const selectedSource = state.referralSource || "";
+  const customSourceText = (state.referralSourceOther || "").trim();
+  const resolvedReferralSource =
+    selectedSource === "Lainnya"
+      ? customSourceText
+        ? `Lainnya: ${customSourceText}`
+        : ""
+      : selectedSource;
 
   const handleSubmit = async () => {
     if (submitLockRef.current || isSubmitting) return;
@@ -76,6 +158,21 @@ export default function Step6Page() {
     // 1. Validasi Dasar
     if (!state.identity.fullName) {
       showErrorToast("Data identitas belum lengkap. Silakan cek kembali.");
+      return;
+    }
+
+    if (isMedisJob && !String(state.identity.noStr || "").trim()) {
+      showErrorToast("No. STR wajib diisi untuk posisi Tenaga Kesehatan. Silakan lengkapi pada bagian Identitas Diri.");
+      return;
+    }
+
+    if (!selectedSource) {
+      showErrorToast("Silakan pilih dari mana Anda mengetahui informasi lowongan ini.");
+      return;
+    }
+
+    if (selectedSource === "Lainnya" && !customSourceText) {
+      showErrorToast("Silakan tuliskan sumber informasi lowongan pada kolom Lainnya.");
       return;
     }
 
@@ -172,7 +269,8 @@ export default function Step6Page() {
             },
             documents: uploadedDocs, // Array URL dokumen utama
             otherDocuments: uploadedOtherDocs, // Array URL dokumen tambahan
-            assessmentAnswers: state.assessmentAnswers // Objek jawaban assessment dari form
+            assessmentAnswers: state.assessmentAnswers, // Objek jawaban assessment dari form
+            sumberInfoLoker: resolvedReferralSource,
         };
 
         const applyRes = await fetch("/api/apply", {
@@ -228,6 +326,7 @@ export default function Step6Page() {
                     <DataRow label="Agama" value={state.identity.religion} />
                     <DataRow label="Status" value={state.identity.maritalStatus} />
                     <DataRow label="No. KTP" value={state.identity.ktp} />
+                    {isMedisJob && <DataRow label="No. STR" value={state.identity.noStr} />}
                     <DataRow label="Alamat" value={state.identity.address} />
                 </div>
             </div>
@@ -344,6 +443,35 @@ export default function Step6Page() {
 
       {/* FINAL ACTION */}
       <div className="mt-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-lg max-w-4xl mx-auto">
+        {/* Pilihan Sumber Informasi Lowongan (Tepat di atas pernyataan kebenaran data) */}
+        <div className="mb-5 pb-5 border-b border-slate-100 space-y-3">
+          <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+            <Megaphone size={15} className="text-primary" />
+            <span>Mengetahui Informasi Lowongan Ini Dari Mana? <span className="text-rose-500">*</span></span>
+          </label>
+          <Select
+            instanceId="referral-source-select"
+            options={REFERRAL_SOURCE_OPTIONS}
+            value={REFERRAL_SOURCE_OPTIONS.find((opt) => opt.value === selectedSource) || null}
+            onChange={(opt) => setReferralSource(opt ? opt.value : "")}
+            placeholder="Pilih sumber informasi lowongan..."
+            styles={referralSelectStyles}
+            isSearchable={false}
+          />
+          {selectedSource === "Lainnya" && (
+            <div className="relative animate-in fade-in slide-in-from-top-1 duration-150">
+              <PenLine size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={state.referralSourceOther || ""}
+                onChange={(e) => setReferralSourceOther(e.target.value)}
+                placeholder="Sebutkan sumber informasi lainnya..."
+                className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-slate-50/80 border border-slate-200/90 rounded-xl text-sm font-medium text-slate-800 focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
+              />
+            </div>
+          )}
+        </div>
+
         <label className="flex items-start gap-3 cursor-pointer group select-none">
             <div className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center transition-colors shrink-0 ${isAgreed ? 'bg-primary border-primary text-white' : 'border-slate-300 bg-white group-hover:border-primary'}`}>
                 {isAgreed && <CheckCircle size={14} />}
@@ -371,8 +499,8 @@ export default function Step6Page() {
             </button>
             <button 
                 onClick={handleSubmit} 
-                disabled={!isAgreed || isSubmitting}
-                className={`flex-1 py-3 rounded-xl font-bold text-lg transition-all flex items-center justify-center gap-2 shadow-lg ${isAgreed && !isSubmitting ? 'bg-green-600 text-white hover:bg-green-700 shadow-green-600/20 active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+                disabled={!isAgreed || !resolvedReferralSource || isSubmitting}
+                className={`flex-1 py-3 rounded-xl font-bold text-lg transition-all flex items-center justify-center gap-2 shadow-lg ${isAgreed && Boolean(resolvedReferralSource) && !isSubmitting ? 'bg-green-600 text-white hover:bg-green-700 shadow-green-600/20 active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
             >
                 {isSubmitting ? <Loader2 size={18} className="animate-spin"/> : <Send size={18} />} 
                 {isSubmitting ? "Mengirim..." : "Kirim Lamaran"}

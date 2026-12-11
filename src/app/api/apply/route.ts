@@ -16,7 +16,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { applicant, documents, otherDocuments, jobSlug, assessmentAnswers, isEditMode } = body;
+    const { applicant, documents, otherDocuments, jobSlug, assessmentAnswers, isEditMode, sumberInfoLoker } = body;
+    const cleanSumberInfo = typeof sumberInfoLoker === "string" ? sumberInfoLoker.trim() || null : null;
 
     // jobSlug di sini diasumsikan sebagai UUID dari job_openings.id
     if (!jobSlug)
@@ -26,6 +27,27 @@ export async function POST(req: NextRequest) {
       );
 
     await client.query("BEGIN");
+
+    // 0. Cek kategori lowongan (Medis / Non-Medis) untuk validasi wajib No. STR
+    const openingCatRes = await client.query(
+      `SELECT COALESCE(j.jenis_job, '') AS category
+       FROM job_openings jo
+       LEFT JOIN job j ON jo.job_id = j.id
+       WHERE jo.id = $1
+       LIMIT 1`,
+      [jobSlug]
+    );
+    const isMedisOpening =
+      String(openingCatRes.rows[0]?.category || "").trim().toLowerCase() === "medis";
+    const cleanNoStr = typeof applicant?.noStr === "string" ? applicant.noStr.trim() || null : null;
+
+    if (isMedisOpening && !cleanNoStr) {
+      await client.query("ROLLBACK");
+      return NextResponse.json(
+        { message: "No. STR wajib diisi untuk posisi Tenaga Kesehatan." },
+        { status: 400 }
+      );
+    }
 
     // 1. Check if candidate already exists by email or NIK (with row lock to prevent concurrent race condition)
     const cleanNik = String(applicant.ktp || "").replace(/\s+/g, "").trim();
@@ -47,13 +69,16 @@ export async function POST(req: NextRequest) {
         `UPDATE candidates SET 
           nama = $1, tempat_lahir = $2, tanggal_lahir = $3, no_ktp = $4, 
           suku_bangsa = $5, agama = $6, status_pernikahan = $7, 
-          no_whatsapp = $8, alamat = $9, updated_at = NOW()
+          no_whatsapp = $8, alamat = $9,
+          sumber_info_loker = COALESCE($11, sumber_info_loker),
+          no_str = CASE WHEN $12::boolean THEN $13 ELSE no_str END,
+          updated_at = NOW()
          WHERE id = $10`,
         [
           applicant.fullName, applicant.birthPlace, applicant.birthDate,
           applicant.ktp, applicant.ethnicity, applicant.religion,
           applicant.maritalStatus, applicant.whatsapp, applicant.address,
-          candidateId
+          candidateId, cleanSumberInfo, isMedisOpening, cleanNoStr
         ]
       );
 
@@ -71,12 +96,13 @@ export async function POST(req: NextRequest) {
       const candidateRes = await client.query(
         `INSERT INTO candidates (
           nama, tempat_lahir, tanggal_lahir, no_ktp, suku_bangsa, agama, 
-          status_pernikahan, email, no_whatsapp, alamat, source
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'RECRUITMENT') RETURNING id`,
+          status_pernikahan, email, no_whatsapp, alamat, source, sumber_info_loker, no_str
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'RECRUITMENT', $11, $12) RETURNING id`,
         [
           applicant.fullName, applicant.birthPlace, applicant.birthDate, applicant.ktp,
           applicant.ethnicity, applicant.religion, applicant.maritalStatus,
-          applicant.email, applicant.whatsapp, applicant.address,
+          applicant.email, applicant.whatsapp, applicant.address, cleanSumberInfo,
+          isMedisOpening ? cleanNoStr : null,
         ],
       );
       candidateId = candidateRes.rows[0].id;
@@ -259,10 +285,17 @@ export async function POST(req: NextRequest) {
     let applicationStatusId: string;
     if (existingAppRes.rows.length > 0) {
       applicationStatusId = existingAppRes.rows[0].id;
+      if (cleanSumberInfo) {
+        await client.query(
+          `UPDATE application_status SET sumber_info_loker = $1, updated_at = NOW() WHERE id = $2`,
+          [cleanSumberInfo, applicationStatusId]
+        );
+      }
     } else {
       const appStatusRes = await client.query(
-        `INSERT INTO application_status (candidate_id, job_opening_id, status) VALUES ($1, $2, 'submitted') RETURNING id`,
-        [candidateId, jobSlug],
+        `INSERT INTO application_status (candidate_id, job_opening_id, status, sumber_info_loker)
+         VALUES ($1, $2, 'submitted', $3) RETURNING id`,
+        [candidateId, jobSlug, cleanSumberInfo],
       );
       applicationStatusId = appStatusRes.rows[0].id;
     }
@@ -518,10 +551,17 @@ export async function GET(req: NextRequest) {
         as_stat.status, 
         as_stat.suitability_match,
         as_stat.id as application_status_id,
+        COALESCE(as_stat.sumber_info_loker, c.sumber_info_loker) as sumber_info_loker,
         jo.title as job_title, 
         jo.id as job_opening_id,
         ca.id as assessment_id,
         ca.status as assessment_session_status,
+        ca.valid_from as assessment_valid_from,
+        ca.expires_at as assessment_expires_at,
+        ${isAdminScope ? "ca.token as assessment_token, ca.access_code as assessment_access_code," : ""}
+        pgtr.score as pg_score,
+        pgtr.correct_count as pg_correct_count,
+        pgtr.total_questions as pg_total_questions,
         (etr.id IS NOT NULL) as essay_submitted,
         etr.review_decision as essay_review_decision,
         etr.reviewed_by_name as essay_reviewed_by_name,
@@ -536,13 +576,14 @@ export async function GET(req: NextRequest) {
       JOIN application_status as_stat ON c.id = as_stat.candidate_id
       LEFT JOIN job_openings jo ON as_stat.job_opening_id = jo.id
       LEFT JOIN LATERAL (
-        SELECT id, status
+        SELECT id, status, token, access_code, valid_from, expires_at
         FROM public.candidate_assessments
         WHERE candidate_id = c.id AND job_opening_id = as_stat.job_opening_id
         ORDER BY created_at DESC
         LIMIT 1
       ) ca ON true
       LEFT JOIN public.essay_test_results etr ON etr.assessment_id = ca.id
+      LEFT JOIN public.pg_test_results pgtr ON pgtr.assessment_id = ca.id
       ${whereClause}
       ORDER BY c.created_at DESC`,
       params

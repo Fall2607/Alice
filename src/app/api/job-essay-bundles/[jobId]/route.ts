@@ -205,6 +205,34 @@ export async function PUT(
          WHERE job_id = $1 AND NOT (id = ANY($2::uuid[]))`,
         [jobId, keptBundleIds]
       );
+
+      // Otomatis pasangkan paket essay aktif ke lowongan Published/Draft yang belum memilih paket essay
+      const primaryBundleRes = await client.query<{ id: string }>(
+        `SELECT b.id
+         FROM public.job_essay_bundles b
+         WHERE b.job_id = $1
+           AND b.is_active = true
+           AND EXISTS (SELECT 1 FROM public.job_essay_questions q WHERE q.bundle_id = b.id)
+         ORDER BY (
+           SELECT COUNT(*) FROM public.job_essay_questions q WHERE q.bundle_id = b.id
+         ) DESC, b.created_at ASC
+         LIMIT 1`,
+        [jobId]
+      );
+
+      if (primaryBundleRes.rows.length > 0) {
+        await client.query(
+          `INSERT INTO public.job_opening_essay_bundles (job_opening_id, bundle_id)
+           SELECT jo.id, $2
+           FROM public.job_openings jo
+           WHERE jo.job_id = $1
+             AND jo.status IN ('Published', 'Draft')
+             AND NOT EXISTS (
+               SELECT 1 FROM public.job_opening_essay_bundles joeb WHERE joeb.job_opening_id = jo.id
+             )`,
+          [jobId, primaryBundleRes.rows[0].id]
+        );
+      }
     } else {
       await client.query(
         `DELETE FROM public.job_essay_bundles WHERE job_id = $1`,

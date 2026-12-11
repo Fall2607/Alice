@@ -4,7 +4,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { 
-  User, Mail, Phone, MapPin, Calendar, CreditCard, 
+  User, Mail, Phone, MapPin, Calendar, CreditCard, FileBadge,
   Heart, Users, Search, ChevronDown, Map, ArrowRight, Baby, Loader2, KeyRound, AlertCircle
 } from "lucide-react";
 import { useApply } from "./ApplyContext";
@@ -122,6 +122,26 @@ export default function Step1Page() {
   const [otpSuccess, setOtpSuccess] = useState("");
   const [isCheckingNik, setIsCheckingNik] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
+  const [jobCategory, setJobCategory] = useState<string>("");
+  const [jobName, setJobName] = useState<string>("");
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    fetch(`/api/job-openings/${encodeURIComponent(slug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setJobCategory(String(data.category || ""));
+        setJobName(String(data.nama_job || data.title || ""));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  const isMedisJob = jobCategory.trim().toLowerCase() === "medis";
 
   const handleSendOtp = async () => {
     if (!loginEmail) {
@@ -216,6 +236,16 @@ export default function Step1Page() {
     const cleanNik = String(state.identity.ktp || "").replace(/\s+/g, "").trim();
     if (!cleanNik || cleanNik.length < 16) {
       setStepError("No. KTP (NIK) wajib diisi lengkap (16 digit).");
+      return;
+    }
+
+    if (isMedisJob && !String(state.identity.noStr || "").trim()) {
+      setStepError(
+        `No. STR wajib diisi untuk posisi Tenaga Kesehatan (${jobName || "Medis"}).`
+      );
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
       return;
     }
 
@@ -365,6 +395,19 @@ export default function Step1Page() {
                 <InputField label="Tempat Lahir" value={state.identity.birthPlace} onChange={(e) => setIdentityField("birthPlace", e.target.value)} icon={MapPin} placeholder="Kota Kelahiran" />
                 <InputField label="Tanggal Lahir" type="date" value={state.identity.birthDate} onChange={(e) => setIdentityField("birthDate", e.target.value)} icon={Calendar} placeholder="" />
                 <InputField label="No. KTP (NIK)" type="number" value={state.identity.ktp} onChange={(e) => { setIdentityField("ktp", e.target.value); setStepError(null); }} icon={CreditCard} placeholder="16 Digit NIK" required />
+                {isMedisJob && (
+                    <InputField
+                        label="No. STR (Tenaga Kesehatan)"
+                        value={state.identity.noStr || ""}
+                        onChange={(e) => {
+                            setIdentityField("noStr", e.target.value);
+                            setStepError(null);
+                        }}
+                        icon={FileBadge}
+                        placeholder="Masukkan Nomor STR Aktif"
+                        required
+                    />
+                )}
                 <InputField label="Suku Bangsa" value={state.identity.ethnicity} onChange={(e) => setIdentityField("ethnicity", e.target.value)} icon={Users} placeholder="Contoh: Sunda, Jawa" />
                 
                 {/* AGAMA */}

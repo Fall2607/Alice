@@ -63,6 +63,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
           ast.status, 
           ast.updated_at as applied_at, 
           ast.job_opening_id,
+          ast.sumber_info_loker,
           jo.title AS job_title 
         FROM application_status ast 
         LEFT JOIN job_openings jo ON ast.job_opening_id = jo.id 
@@ -131,6 +132,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
         status: appData.rows[0]?.status || 'Submitted',
         jobTitle: appData.rows[0]?.job_title || 'Posisi Tidak Diketahui',
         appliedAt: appData.rows[0]?.applied_at || candidate.created_at,
+        sumberInfoLoker: appData.rows[0]?.sumber_info_loker || candidate.sumber_info_loker || null,
       },
       spouse: spouse.rows[0] || null,
       parents: parents.rows[0] || null,

@@ -57,6 +57,7 @@ export async function POST(req: NextRequest) {
             birthPlace: candidate.tempat_lahir || "",
             birthDate: candidate.tanggal_lahir ? new Date(candidate.tanggal_lahir).toISOString().split('T')[0] : "",
             ktp: candidate.no_ktp || "",
+            noStr: candidate.no_str || "",
             ethnicity: candidate.suku_bangsa || "",
             religion: candidate.agama || "",
             maritalStatus: candidate.status_pernikahan || "Belum Kawin",

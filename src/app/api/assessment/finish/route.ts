@@ -23,11 +23,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Assessment ID atau Token wajib diisi." }, { status: 400 });
     }
 
-    // Update status di kedua tabel
-    await pool.query(
-      "UPDATE public.candidate_assessments SET status = 'COMPLETED' WHERE id = $1",
+    // Update status di kedua tabel dan sinkronkan status lamaran menjadi COMPLETED
+    const candUpdate = await pool.query(
+      `UPDATE public.candidate_assessments
+       SET status = 'COMPLETED', updated_at = NOW()
+       WHERE id = $1
+       RETURNING candidate_id, job_opening_id`,
       [targetId]
     );
+    if (candUpdate.rows.length > 0) {
+      const { candidate_id: candidateId, job_opening_id: jobOpeningId } = candUpdate.rows[0];
+      if (candidateId && jobOpeningId) {
+        await pool.query(
+          `UPDATE public.application_status
+           SET status = 'COMPLETED', updated_at = NOW()
+           WHERE candidate_id = $1
+             AND job_opening_id = $2
+             AND UPPER(COALESCE(status, '')) NOT IN ('ACCEPTED', 'REJECTED')`,
+          [candidateId, jobOpeningId]
+        );
+      }
+    }
     await pool.query(
       "UPDATE public.employee_assessments SET status = 'COMPLETED' WHERE id = $1",
       [targetId]

@@ -86,7 +86,7 @@ export async function evaluateAssessmentCompletion(
   const [candSessionRes, mbtiRes, discRes, papiRes, cfitRes, essayRes, pgRes] =
     await Promise.all([
       db.query(
-        `SELECT job_opening_id FROM public.candidate_assessments WHERE id = $1 LIMIT 1`,
+        `SELECT candidate_id, job_opening_id FROM public.candidate_assessments WHERE id = $1 LIMIT 1`,
         [assessmentId]
       ),
       db.query(`SELECT 1 FROM public.mbti_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
@@ -97,6 +97,7 @@ export async function evaluateAssessmentCompletion(
       db.query(`SELECT 1 FROM public.pg_test_results WHERE assessment_id = $1 LIMIT 1`, [assessmentId]),
     ]);
 
+  const candidateId: string | null = candSessionRes.rows[0]?.candidate_id ?? null;
   const jobOpeningId: string | null =
     candSessionRes.rows[0]?.job_opening_id ?? null;
 
@@ -130,6 +131,16 @@ export async function evaluateAssessmentCompletion(
       "UPDATE public.candidate_assessments SET status = 'COMPLETED', updated_at = NOW() WHERE id = $1",
       [assessmentId]
     );
+    if (candidateId && jobOpeningId) {
+      await db.query(
+        `UPDATE public.application_status
+         SET status = 'COMPLETED', updated_at = NOW()
+         WHERE candidate_id = $1
+           AND job_opening_id = $2
+           AND UPPER(COALESCE(status, '')) NOT IN ('ACCEPTED', 'REJECTED')`,
+        [candidateId, jobOpeningId]
+      );
+    }
     await db.query(
       "UPDATE public.employee_assessments SET status = 'COMPLETED' WHERE id = $1",
       [assessmentId]
