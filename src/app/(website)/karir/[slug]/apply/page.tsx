@@ -5,7 +5,7 @@ import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { 
   User, Mail, Phone, MapPin, Calendar, CreditCard, 
-  Heart, Users, ChevronRight, Search, ChevronDown, Map, ArrowRight, Baby, Loader2, KeyRound
+  Heart, Users, Search, ChevronDown, Map, ArrowRight, Baby, Loader2, KeyRound, AlertCircle
 } from "lucide-react";
 import { useApply } from "./ApplyContext";
 
@@ -120,6 +120,8 @@ export default function Step1Page() {
   const [isOtpLoading, setIsOtpLoading] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [otpSuccess, setOtpSuccess] = useState("");
+  const [isCheckingNik, setIsCheckingNik] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
 
   const handleSendOtp = async () => {
     if (!loginEmail) {
@@ -172,10 +174,12 @@ export default function Step1Page() {
       if (d.education?.nonFormal) updates.educationNonFormal = d.education.nonFormal;
       if (d.experience) updates.experiences = d.experience;
       if (d.existingDocs) updates.existingDocs = d.existingDocs;
+      updates.loadedFromOtp = true;
       
       bulkSetData(updates);
+      setStepError(null);
       
-      setOtpSuccess("Data berhasil dimuat! Silakan periksa kembali.");
+      setOtpSuccess("Data berhasil dimuat! Anda dapat memeriksa atau mengubah data lamaran Anda sebelum dikirim ulang.");
       setTimeout(() => setShowOtpSection(false), 3000);
     } catch (err: any) {
       setOtpError(err.message);
@@ -202,8 +206,45 @@ export default function Step1Page() {
     {value:"Duda",label:"Duda"}
   ];
 
-  const handleNext = () => {
-    if (!state.identity.fullName) return alert("Nama lengkap wajib diisi");
+  const handleNext = async () => {
+    setStepError(null);
+    if (!state.identity.fullName?.trim()) {
+      setStepError("Nama lengkap wajib diisi.");
+      return;
+    }
+
+    const cleanNik = String(state.identity.ktp || "").replace(/\s+/g, "").trim();
+    if (!cleanNik || cleanNik.length < 16) {
+      setStepError("No. KTP (NIK) wajib diisi lengkap (16 digit).");
+      return;
+    }
+
+    if (!state.loadedFromOtp && slug) {
+      setIsCheckingNik(true);
+      try {
+        const res = await fetch(
+          `/api/apply/check-nik?nik=${encodeURIComponent(cleanNik)}&jobOpeningId=${encodeURIComponent(slug)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data.alreadyApplied) {
+            setStepError(
+              "NIK ini sudah pernah digunakan untuk melamar pada lowongan ini (maksimal 1 kali lamaran per lowongan). Jika Anda ingin mengubah atau memperbarui data lamaran yang sudah dikirim, silakan gunakan fitur 'Gunakan / Edit Data Lama' di atas."
+            );
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Gagal memeriksa NIK:", err);
+      } finally {
+        setIsCheckingNik(false);
+      }
+    }
+
     router.push(`/karir/${slug}/apply/step2`);
   };
 
@@ -212,16 +253,18 @@ export default function Step1Page() {
       
       {/* OTP Banner */}
       {!showOtpSection && !otpSuccess && (
-        <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-            <div>
-                <h4 className="text-blue-800 font-bold text-sm">Pernah Melamar Sebelumnya?</h4>
-                <p className="text-blue-600 text-xs mt-1">Masukkan email untuk memuat data riwayat Anda secara otomatis.</p>
+        <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1">
+                <h4 className="text-blue-900 font-bold text-sm">Pernah Melamar atau Ingin Mengedit Data?</h4>
+                <p className="text-blue-700 text-xs leading-relaxed">
+                  Gunakan fitur ini untuk mengisi formulir otomatis jika pernah melamar sebelumnya, <strong>sekaligus untuk mengubah atau memperbarui data lamaran yang sudah Anda kirim</strong> pada lowongan ini.
+                </p>
             </div>
             <button 
                 onClick={() => setShowOtpSection(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0"
             >
-                Gunakan Data Lama
+                Gunakan / Edit Data Lama
             </button>
         </div>
       )}
@@ -230,8 +273,8 @@ export default function Step1Page() {
         <div className="mb-8 bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
             <div className="flex justify-between items-start mb-4">
                 <div>
-                    <h3 className="font-bold text-slate-800 flex items-center gap-2"><KeyRound size={18} className="text-primary"/> Tarik Data Pelamar</h3>
-                    <p className="text-xs text-slate-500 mt-1">Verifikasi email Anda untuk mengisi form ini secara otomatis.</p>
+                    <h3 className="font-bold text-slate-800 flex items-center gap-2"><KeyRound size={18} className="text-primary"/> Tarik &amp; Edit Data Pelamar</h3>
+                    <p className="text-xs text-slate-500 mt-1">Verifikasi email terdaftar untuk memuat riwayat data Anda (berfungsi untuk melamar kembali maupun mengedit lamaran yang sudah dikirim).</p>
                 </div>
                 <button onClick={() => setShowOtpSection(false)} className="text-slate-400 hover:text-slate-600 text-xs font-bold">Tutup</button>
             </div>
@@ -288,6 +331,27 @@ export default function Step1Page() {
         <p className="text-slate-500 text-sm mt-2">Lengkapi data diri Anda dengan benar sesuai KTP.</p>
       </div>
 
+      {stepError && (
+        <div className="mb-6 rounded-2xl bg-rose-50 border border-rose-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-rose-700 font-semibold">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+            <p>{stepError}</p>
+          </div>
+          {!state.loadedFromOtp && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowOtpSection(true);
+                if (state.identity.email) setLoginEmail(state.identity.email);
+              }}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              Gunakan / Edit Data Lama
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="space-y-8">
         {/* SECTION 1: BASIC INFO */}
         <section>
@@ -300,7 +364,7 @@ export default function Step1Page() {
                 </div>
                 <InputField label="Tempat Lahir" value={state.identity.birthPlace} onChange={(e) => setIdentityField("birthPlace", e.target.value)} icon={MapPin} placeholder="Kota Kelahiran" />
                 <InputField label="Tanggal Lahir" type="date" value={state.identity.birthDate} onChange={(e) => setIdentityField("birthDate", e.target.value)} icon={Calendar} placeholder="" />
-                <InputField label="No. KTP (NIK)" type="number" value={state.identity.ktp} onChange={(e) => setIdentityField("ktp", e.target.value)} icon={CreditCard} placeholder="16 Digit NIK" />
+                <InputField label="No. KTP (NIK)" type="number" value={state.identity.ktp} onChange={(e) => { setIdentityField("ktp", e.target.value); setStepError(null); }} icon={CreditCard} placeholder="16 Digit NIK" required />
                 <InputField label="Suku Bangsa" value={state.identity.ethnicity} onChange={(e) => setIdentityField("ethnicity", e.target.value)} icon={Users} placeholder="Contoh: Sunda, Jawa" />
                 
                 {/* AGAMA */}
@@ -409,9 +473,18 @@ export default function Step1Page() {
           </button>
           <button 
             onClick={handleNext} 
-            className="px-8 py-3 rounded-xl bg-primary text-white font-bold hover:bg-primary-dark shadow-lg shadow-primary/25 active:scale-95 transition-all flex items-center gap-2 group"
+            disabled={isCheckingNik}
+            className="px-8 py-3 rounded-xl bg-primary text-white font-bold hover:bg-primary-dark shadow-lg shadow-primary/25 active:scale-95 transition-all flex items-center gap-2 group disabled:opacity-60"
           >
-            Lanjut <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform"/>
+            {isCheckingNik ? (
+              <>
+                <Loader2 size={18} className="animate-spin" /> Memeriksa NIK...
+              </>
+            ) : (
+              <>
+                Lanjut <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform"/>
+              </>
+            )}
           </button>
         </div>
       </div>

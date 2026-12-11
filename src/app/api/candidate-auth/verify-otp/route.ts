@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
             reasonLeave: e.alasan_berhenti || ""
         })),
         existingDocs: {
+            surat_lamaran: !!docsRes.rows[0]?.surat_lamaran_url,
             cv: !!docsRes.rows[0]?.cv_url,
             photo: !!docsRes.rows[0]?.pas_foto_url,
             ktp: !!docsRes.rows[0]?.scan_ktp_url,

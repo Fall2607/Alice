@@ -37,6 +37,7 @@ export type ExperienceItem = {
 
 // Tipe Dokumen Utama
 export type Documents = Record<
+  | "surat_lamaran"
   | "cv"
   | "photo"
   | "ktp"
@@ -69,6 +70,7 @@ type ApplyState = {
   otherDocuments: OtherDocumentItem[]; // Menambahkan state ini
   assessmentAnswers: Record<string, any>; // NEW: State untuk Assessment
   existingDocs?: Record<string, boolean>; // NEW: To track already uploaded docs via OTP
+  loadedFromOtp?: boolean; // Penanda pelamar memuat/mengedit data melalui OTP "Gunakan Data Lama"
 };
 
 type ApplyContextType = {
@@ -110,6 +112,7 @@ type ApplyContextType = {
 };
 
 const defaultDocuments: Documents = {
+  surat_lamaran: null,
   cv: null,
   photo: null,
   ktp: null,

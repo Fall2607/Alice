@@ -22,12 +22,14 @@ import {
   Stethoscope,
   ExternalLink,
   SlidersHorizontal,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
-import HcAdjustCutiModal from "./components/HcAdjustCutiModal";
+import HcAdjustCutiModal, { type EditingDirectCuti } from "./components/HcAdjustCutiModal";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -192,6 +194,8 @@ export default function ApprovalCutiPage() {
   const [historyAdjustLogs, setHistoryAdjustLogs] = useState<HcAdjustLogItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [adjustTargetKaryawan, setAdjustTargetKaryawan] = useState<KaryawanCuti | null>(null);
+  const [editingDirectCuti, setEditingDirectCuti] = useState<EditingDirectCuti | null>(null);
+  const [deletingCutiId, setDeletingCutiId] = useState<string | null>(null);
 
   // Modal preview detail cuti kalender
   const [selectedCalendarCuti, setSelectedCalendarCuti] = useState<CutiRecord | null>(null);
@@ -1715,13 +1719,99 @@ export default function ApprovalCutiPage() {
                                 )}
                               </div>
 
-                              <div className="px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[80px] shrink-0">
-                                <p className="text-lg font-black text-[#0173b6] font-mono tabular-nums leading-none">
-                                  {cuti.jumlah_hari}
-                                </p>
-                                <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
-                                  Hari Cuti
-                                </p>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isDirectHc && isHCAdminUser && (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingDirectCuti({
+                                          id: cuti.id,
+                                          jenis_cuti: cuti.jenis_cuti,
+                                          tanggal_mulai: cuti.tanggal_mulai,
+                                          tanggal_selesai: cuti.tanggal_selesai,
+                                          jumlah_hari: cuti.jumlah_hari,
+                                          alasan: cuti.alasan,
+                                          is_potong_saldo: cuti.is_potong_saldo,
+                                        });
+                                        setIsModalHistoryOpen(false);
+                                        setAdjustTargetKaryawan(selectedKaryawan);
+                                      }}
+                                      className="btn btn-xs bg-white hover:bg-blue-50 text-[#0173b6] border border-blue-200 rounded-lg font-bold gap-1"
+                                      title="Edit Cuti Input HC"
+                                    >
+                                      <Pencil size={12} />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deletingCutiId === cuti.id}
+                                      onClick={async () => {
+                                        const confirm = await Swal.fire({
+                                          title: "Hapus Data Cuti HC?",
+                                          html: `<p class="text-sm text-slate-600">Data cuti <b>${cuti.jenis_cuti}</b> (${cuti.jumlah_hari} hari) akan dihapus, jadwal shift akan dikembalikan, ${
+                                            cuti.is_potong_saldo !== false
+                                              ? "dan saldo cuti akan dikembalikan."
+                                              : "tanpa perubahan saldo."
+                                          }</p>`,
+                                          icon: "warning",
+                                          showCancelButton: true,
+                                          confirmButtonText: "Ya, Hapus",
+                                          cancelButtonText: "Batal",
+                                          confirmButtonColor: "#e11d48",
+                                        });
+                                        if (!confirm.isConfirmed) return;
+
+                                        setDeletingCutiId(cuti.id);
+                                        try {
+                                          const delRes = await fetch(`${baseUrl}/cuti/hc-adjust`, {
+                                            method: "DELETE",
+                                            headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({
+                                              cuti_id: cuti.id,
+                                              actor_user_id: userInfo?.id,
+                                              actor_karyawan_id: userInfo?.karyawan_id,
+                                            }),
+                                          });
+                                          const delJson = await delRes.json();
+                                          if (!delRes.ok) {
+                                            showErrorToast(delJson.message || "Gagal menghapus data cuti.");
+                                            return;
+                                          }
+                                          showSuccessToast(delJson.message || "Data cuti berhasil dihapus.");
+                                          await Promise.all([
+                                            fetchHistoryLeaves(selectedKaryawan),
+                                            fetchKaryawanList(true),
+                                            fetchData(currentDate),
+                                          ]);
+                                        } catch (err) {
+                                          console.error(err);
+                                          showErrorToast("Terjadi kesalahan jaringan saat menghapus data cuti.");
+                                        } finally {
+                                          setDeletingCutiId(null);
+                                        }
+                                      }}
+                                      className="btn btn-xs bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-bold gap-1"
+                                      title="Hapus Cuti Input HC"
+                                    >
+                                      {deletingCutiId === cuti.id ? (
+                                        <Loader2 size={12} className="animate-spin" />
+                                      ) : (
+                                        <Trash2 size={12} />
+                                      )}
+                                      <span>Hapus</span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[80px] shrink-0">
+                                  <p className="text-lg font-black text-[#0173b6] font-mono tabular-nums leading-none">
+                                    {cuti.jumlah_hari}
+                                  </p>
+                                  <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
+                                    Hari Cuti
+                                  </p>
+                                </div>
                               </div>
                             </div>
                           );
@@ -2180,12 +2270,25 @@ export default function ApprovalCutiPage() {
         <HcAdjustCutiModal
           isOpen={Boolean(adjustTargetKaryawan)}
           karyawan={adjustTargetKaryawan}
+          editingCuti={editingDirectCuti}
           actorUserId={userInfo?.id}
           actorKaryawanId={userInfo?.karyawan_id}
-          onClose={() => setAdjustTargetKaryawan(null)}
+          onClose={() => {
+            const wasEditing = Boolean(editingDirectCuti);
+            setAdjustTargetKaryawan(null);
+            setEditingDirectCuti(null);
+            if (wasEditing && selectedKaryawan) {
+              setIsModalHistoryOpen(true);
+            }
+          }}
           onSuccess={() => {
+            const wasEditing = Boolean(editingDirectCuti);
+            setEditingDirectCuti(null);
             fetchKaryawanList(true);
             fetchData(currentDate);
+            if (wasEditing && selectedKaryawan) {
+              fetchHistoryLeaves(selectedKaryawan);
+            }
           }}
         />
       )}

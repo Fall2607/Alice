@@ -136,6 +136,10 @@ const MAIN_DOC_FIELDS: {
   { key: "str_url", label: "STR / SIP Aktif (Khusus Nakes)", required: false, desc: "Wajib bagi dokter, perawat, bidan, farmasi & nakes" },
   { key: "cv_url", label: "Curriculum Vitae (CV)", required: false, desc: "Dokumen riwayat hidup terbaru" },
   { key: "paklaring_url", label: "Surat Pengalaman Kerja (Paklaring)", required: false, desc: "Referensi kerja dari instansi sebelumnya" },
+  { key: "btcls_url", label: "Sertifikat BTCLS", required: false, desc: "Jika ada (untuk Perawat)" },
+  { key: "hiperkes_url", label: "Sertifikat Hiperkes", required: false, desc: "Jika ada (untuk Perawat & Dokter)" },
+  { key: "acls_url", label: "Sertifikat ACLS", required: false, desc: "Jika ada (untuk Dokter)" },
+  { key: "atls_url", label: "Sertifikat ATLS", required: false, desc: "Jika ada (untuk Dokter)" },
 ];
 
 function toDateInputString(val?: string | null): string {
@@ -211,6 +215,10 @@ export default function EditProfileCompletePage() {
     kartu_keluarga_url: "",
     str_url: "",
     paklaring_url: "",
+    btcls_url: "",
+    hiperkes_url: "",
+    acls_url: "",
+    atls_url: "",
   });
   const [otherDocuments, setOtherDocuments] = useState<OtherDocItem[]>([]);
 
@@ -325,6 +333,10 @@ export default function EditProfileCompletePage() {
           kartu_keluarga_url: dc.kartu_keluarga_url || "",
           str_url: dc.str_url || "",
           paklaring_url: dc.paklaring_url || "",
+          btcls_url: dc.btcls_url || "",
+          hiperkes_url: dc.hiperkes_url || "",
+          acls_url: dc.acls_url || "",
+          atls_url: dc.atls_url || "",
         });
 
         setOtherDocuments(Array.isArray(data.otherDocuments) ? data.otherDocuments : []);

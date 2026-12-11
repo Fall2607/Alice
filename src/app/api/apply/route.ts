@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { applicant, documents, otherDocuments, jobSlug, assessmentAnswers } = body;
+    const { applicant, documents, otherDocuments, jobSlug, assessmentAnswers, isEditMode } = body;
 
     // jobSlug di sini diasumsikan sebagai UUID dari job_openings.id
     if (!jobSlug)
@@ -27,10 +27,15 @@ export async function POST(req: NextRequest) {
 
     await client.query("BEGIN");
 
-    // 1. Check if candidate already exists by email
+    // 1. Check if candidate already exists by email or NIK (with row lock to prevent concurrent race condition)
+    const cleanNik = String(applicant.ktp || "").replace(/\s+/g, "").trim();
     const existingCandidateRes = await client.query(
-      `SELECT id FROM candidates WHERE LOWER(email) = LOWER($1) LIMIT 1`,
-      [applicant.email]
+      `SELECT id FROM candidates
+       WHERE LOWER(email) = LOWER($1)
+          OR ($2 <> '' AND REGEXP_REPLACE(TRIM(COALESCE(no_ktp, '')), '\\s+', '', 'g') = $2)
+       LIMIT 1
+       FOR UPDATE`,
+      [applicant.email, cleanNik]
     );
 
     let candidateId;
@@ -171,6 +176,11 @@ export async function POST(req: NextRequest) {
     }
 
     // 8. Insert/Update MAIN DOCUMENTS
+    await client.query(`
+      ALTER TABLE candidate_documents
+      ADD COLUMN IF NOT EXISTS surat_lamaran_url TEXT
+    `);
+
     const docMap: any = {};
     if (Array.isArray(documents)) {
       documents.forEach((doc: any) => {
@@ -183,21 +193,22 @@ export async function POST(req: NextRequest) {
     if (existingDocs.rows.length > 0) {
       await client.query(
         `UPDATE candidate_documents SET 
-                cv_url = COALESCE(NULLIF($2, ''), cv_url),
-                pas_foto_url = COALESCE(NULLIF($3, ''), pas_foto_url),
-                scan_ktp_url = COALESCE(NULLIF($4, ''), scan_ktp_url),
-                ijazah_url = COALESCE(NULLIF($5, ''), ijazah_url),
-                transkrip_url = COALESCE(NULLIF($6, ''), transkrip_url),
-                kartu_keluarga_url = COALESCE(NULLIF($7, ''), kartu_keluarga_url),
-                str_url = COALESCE(NULLIF($8, ''), str_url),
-                paklaring_url = COALESCE(NULLIF($9, ''), paklaring_url),
-                btcls_url = COALESCE(NULLIF($10, ''), btcls_url),
-                hiperkes_url = COALESCE(NULLIF($11, ''), hiperkes_url),
-                acls_url = COALESCE(NULLIF($12, ''), acls_url),
-                atls_url = COALESCE(NULLIF($13, ''), atls_url)
+                surat_lamaran_url = COALESCE(NULLIF($2, ''), surat_lamaran_url),
+                cv_url = COALESCE(NULLIF($3, ''), cv_url),
+                pas_foto_url = COALESCE(NULLIF($4, ''), pas_foto_url),
+                scan_ktp_url = COALESCE(NULLIF($5, ''), scan_ktp_url),
+                ijazah_url = COALESCE(NULLIF($6, ''), ijazah_url),
+                transkrip_url = COALESCE(NULLIF($7, ''), transkrip_url),
+                kartu_keluarga_url = COALESCE(NULLIF($8, ''), kartu_keluarga_url),
+                str_url = COALESCE(NULLIF($9, ''), str_url),
+                paklaring_url = COALESCE(NULLIF($10, ''), paklaring_url),
+                btcls_url = COALESCE(NULLIF($11, ''), btcls_url),
+                hiperkes_url = COALESCE(NULLIF($12, ''), hiperkes_url),
+                acls_url = COALESCE(NULLIF($13, ''), acls_url),
+                atls_url = COALESCE(NULLIF($14, ''), atls_url)
              WHERE candidate_id = $1`,
         [
-          candidateId, docMap.cv || "", docMap.photo || "", docMap.ktp || "",
+          candidateId, docMap.surat_lamaran || "", docMap.cv || "", docMap.photo || "", docMap.ktp || "",
           docMap.ijazah || "", docMap.transkrip || "", docMap.kk || "",
           docMap.str || "", docMap.paklaring || "",
           docMap.btcls || "", docMap.hiperkes || "", docMap.acls || "", docMap.atls || ""
@@ -206,11 +217,11 @@ export async function POST(req: NextRequest) {
     } else {
       await client.query(
         `INSERT INTO candidate_documents (
-            candidate_id, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url,
+            candidate_id, surat_lamaran_url, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url,
             btcls_url, hiperkes_url, acls_url, atls_url
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
-          candidateId, docMap.cv || null, docMap.photo || null, docMap.ktp || null,
+          candidateId, docMap.surat_lamaran || null, docMap.cv || null, docMap.photo || null, docMap.ktp || null,
           docMap.ijazah || null, docMap.transkrip || null, docMap.kk || null,
           docMap.str || null, docMap.paklaring || null,
           docMap.btcls || null, docMap.hiperkes || null, docMap.acls || null, docMap.atls || null,
@@ -228,12 +239,33 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 10. Set Status dan Simpan ID Lamaran
-    const appStatusRes = await client.query(
-      `INSERT INTO application_status (candidate_id, job_opening_id, status) VALUES ($1, $2, 'submitted') RETURNING id`,
-      [candidateId, jobSlug],
+    // 10. Cek apakah pelamar sudah pernah melamar di lowongan ini
+    const existingAppRes = await client.query(
+      `SELECT id FROM application_status WHERE candidate_id = $1 AND job_opening_id = $2 LIMIT 1`,
+      [candidateId, jobSlug]
     );
-    const applicationStatusId = appStatusRes.rows[0].id;
+
+    if (existingAppRes.rows.length > 0 && !isEditMode) {
+      await client.query("ROLLBACK");
+      return NextResponse.json(
+        {
+          message:
+            "NIK atau email Anda sudah terdaftar pada lowongan ini. Setiap pelamar hanya dapat melamar 1 kali. Gunakan fitur 'Gunakan / Edit Data Lama' jika ingin mengubah data lamaran Anda.",
+        },
+        { status: 409 }
+      );
+    }
+
+    let applicationStatusId: string;
+    if (existingAppRes.rows.length > 0) {
+      applicationStatusId = existingAppRes.rows[0].id;
+    } else {
+      const appStatusRes = await client.query(
+        `INSERT INTO application_status (candidate_id, job_opening_id, status) VALUES ($1, $2, 'submitted') RETURNING id`,
+        [candidateId, jobSlug],
+      );
+      applicationStatusId = appStatusRes.rows[0].id;
+    }
 
     // 11. Proses Kalkulasi Fuzzy Logic & Simpan Assessment
     const assessmentsRes = await client.query(

@@ -1017,7 +1017,7 @@ export default function DetailLowonganPage() {
 
                       return (
                         <tr
-                          key={applicant.id}
+                          key={applicant.application_status_id || applicant.id}
                           className={`hover:bg-slate-50/80 transition-colors ${
                             isSelected ? "bg-blue-50/40" : ""
                           }`}

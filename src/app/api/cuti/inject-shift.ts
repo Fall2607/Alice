@@ -104,3 +104,74 @@ export async function injectCutiToShift(
     console.error("Error pada helper injectCutiToShift:", error);
   }
 }
+
+export async function restoreCutiShiftInTx(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  client: { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> },
+  options: {
+    readonly karyawanId: string;
+    readonly tanggalMulai: string | Date;
+    readonly tanggalSelesai: string | Date;
+    readonly alasan?: string | null;
+    readonly backupJadwal?: unknown;
+  }
+): Promise<void> {
+  let dateArray: string[] = [];
+  const datesMatch = options.alasan?.match(/\[DATES:\s*([^\]]+)\]/);
+  if (datesMatch) {
+    dateArray = datesMatch[1]
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+  } else {
+    const startDate = new Date(options.tanggalMulai);
+    const endDate = new Date(options.tanggalSelesai);
+    const currentDate = new Date(startDate);
+    while (currentDate <= endDate) {
+      const yyyy = currentDate.getFullYear();
+      const mm = String(currentDate.getMonth() + 1).padStart(2, "0");
+      const dd = String(currentDate.getDate()).padStart(2, "0");
+      dateArray.push(`${yyyy}-${mm}-${dd}`);
+      currentDate.setDate(currentDate.getDate() + 1);
+    }
+  }
+
+  if (dateArray.length === 0) return;
+
+  const shiftIdsRes = await client.query(
+    `SELECT id FROM shift WHERE LOWER(TRIM(nama_shift)) IN ('cuti', 'cuti khusus')`
+  );
+  const cutiShiftIds = shiftIdsRes.rows.map((r) => Number(r.id));
+
+  const placeholders = dateArray.map((_, i) => `$${i + 2}`).join(",");
+
+  if (cutiShiftIds.length > 0) {
+    await client.query(
+      `DELETE FROM karyawan_shift
+       WHERE karyawan_id = $1
+         AND LEFT(tanggal::text, 10) IN (${placeholders})
+         AND shift_id = ANY($${dateArray.length + 2}::int[])`,
+      [options.karyawanId, ...dateArray, cutiShiftIds]
+    );
+  }
+
+  let backupRows: Array<{ tanggal: string; shift_id: number; assigned_by?: string | null }> = [];
+  if (typeof options.backupJadwal === "string") {
+    try {
+      backupRows = JSON.parse(options.backupJadwal);
+    } catch {
+      backupRows = [];
+    }
+  } else if (Array.isArray(options.backupJadwal)) {
+    backupRows = options.backupJadwal;
+  }
+
+  for (const row of backupRows) {
+    if (!row?.tanggal || !row?.shift_id) continue;
+    await client.query(
+      `INSERT INTO karyawan_shift (karyawan_id, shift_id, tanggal, assigned_by)
+       VALUES ($1, $2, $3, $4)`,
+      [options.karyawanId, row.shift_id, row.tanggal, row.assigned_by || null]
+    );
+  }
+}

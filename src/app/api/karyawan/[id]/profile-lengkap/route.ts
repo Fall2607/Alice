@@ -92,8 +92,18 @@ async function ensureEmployeeProfileSchema(client: PoolClient | typeof pool) {
       kartu_keluarga_url TEXT,
       str_url TEXT,
       paklaring_url TEXT,
+      btcls_url TEXT,
+      hiperkes_url TEXT,
+      acls_url TEXT,
+      atls_url TEXT,
       updated_at TIMESTAMP DEFAULT NOW()
     );
+
+    ALTER TABLE karyawan_documents
+      ADD COLUMN IF NOT EXISTS btcls_url TEXT,
+      ADD COLUMN IF NOT EXISTS hiperkes_url TEXT,
+      ADD COLUMN IF NOT EXISTS acls_url TEXT,
+      ADD COLUMN IF NOT EXISTS atls_url TEXT;
 
     CREATE TABLE IF NOT EXISTS karyawan_other_documents (
       id SERIAL PRIMARY KEY,
@@ -473,8 +483,8 @@ export async function PUT(
     if (documents && typeof documents === "object") {
       await client.query(
         `INSERT INTO karyawan_documents (
-           karyawan_id, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+           karyawan_id, cv_url, pas_foto_url, scan_ktp_url, ijazah_url, transkrip_url, kartu_keluarga_url, str_url, paklaring_url, btcls_url, hiperkes_url, acls_url, atls_url, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
          ON CONFLICT (karyawan_id) DO UPDATE SET
            cv_url = COALESCE(NULLIF($2, ''), karyawan_documents.cv_url),
            pas_foto_url = COALESCE(NULLIF($3, ''), karyawan_documents.pas_foto_url),
@@ -484,6 +494,10 @@ export async function PUT(
            kartu_keluarga_url = COALESCE(NULLIF($7, ''), karyawan_documents.kartu_keluarga_url),
            str_url = COALESCE(NULLIF($8, ''), karyawan_documents.str_url),
            paklaring_url = COALESCE(NULLIF($9, ''), karyawan_documents.paklaring_url),
+           btcls_url = COALESCE(NULLIF($10, ''), karyawan_documents.btcls_url),
+           hiperkes_url = COALESCE(NULLIF($11, ''), karyawan_documents.hiperkes_url),
+           acls_url = COALESCE(NULLIF($12, ''), karyawan_documents.acls_url),
+           atls_url = COALESCE(NULLIF($13, ''), karyawan_documents.atls_url),
            updated_at = NOW()`,
         [
           id,
@@ -495,6 +509,10 @@ export async function PUT(
           documents.kartu_keluarga_url || null,
           documents.str_url || null,
           documents.paklaring_url || null,
+          documents.btcls_url || null,
+          documents.hiperkes_url || null,
+          documents.acls_url || null,
+          documents.atls_url || null,
         ]
       );
     }

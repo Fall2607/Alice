@@ -1,7 +1,7 @@
 // File: src/app/karir/[slug]/apply/step6/page.tsx
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { 
   User, Phone, Briefcase, GraduationCap, Users, FileText, 
@@ -68,8 +68,11 @@ export default function Step6Page() {
   const [isAgreed, setIsAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadingText, setLoadingText] = useState("");
+  const submitLockRef = useRef(false);
 
   const handleSubmit = async () => {
+    if (submitLockRef.current || isSubmitting) return;
+
     // 1. Validasi Dasar
     if (!state.identity.fullName) {
       showErrorToast("Data identitas belum lengkap. Silakan cek kembali.");
@@ -81,7 +84,9 @@ export default function Step6Page() {
       return;
     }
 
+    submitLockRef.current = true;
     setIsSubmitting(true);
+    let isSuccess = false;
 
     try {
         // --- 2. UPLOAD DOKUMEN UTAMA ---
@@ -145,6 +150,7 @@ export default function Step6Page() {
 
         const payload = {
             jobSlug: slug, // ID Lowongan
+            isEditMode: Boolean(state.loadedFromOtp),
             applicant: {
                 ...state.identity,
                 siblings: state.siblings,
@@ -172,6 +178,7 @@ export default function Step6Page() {
         }
 
         // 5. Sukses
+        isSuccess = true;
         showSuccessToast("Lamaran Anda berhasil dikirim!");
         resetAll(); // Reset form context
         router.push("/karir"); // Redirect ke halaman utama karir
@@ -180,8 +187,11 @@ export default function Step6Page() {
         console.error("Submit Error:", error);
         showErrorToast(error instanceof Error ? error.message : "Terjadi kesalahan saat mengirim lamaran.");
     } finally {
-        setIsSubmitting(false);
-        setLoadingText("");
+        if (!isSuccess) {
+            submitLockRef.current = false;
+            setIsSubmitting(false);
+            setLoadingText("");
+        }
     }
   };
 

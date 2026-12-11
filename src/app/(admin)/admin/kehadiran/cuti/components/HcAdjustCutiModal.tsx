@@ -37,9 +37,20 @@ interface DayScheduleInfo {
   readonly shiftLabel: string | null;
 }
 
+export interface EditingDirectCuti {
+  readonly id: string;
+  readonly jenis_cuti: string;
+  readonly tanggal_mulai: string;
+  readonly tanggal_selesai: string;
+  readonly jumlah_hari: number;
+  readonly alasan?: string;
+  readonly is_potong_saldo?: boolean;
+}
+
 interface HcAdjustCutiModalProps {
   readonly isOpen: boolean;
   readonly karyawan: TargetKaryawanAdjust | null;
+  readonly editingCuti?: EditingDirectCuti | null;
   readonly actorUserId?: string;
   readonly actorKaryawanId?: string;
   readonly onClose: () => void;
@@ -122,11 +133,13 @@ const selectStyles: StylesConfig<CutiOptionItem, false> = {
 export default function HcAdjustCutiModal({
   isOpen,
   karyawan,
+  editingCuti = null,
   actorUserId,
   actorKaryawanId,
   onClose,
   onSuccess,
 }: HcAdjustCutiModalProps) {
+  const isEditMode = Boolean(editingCuti);
   const [activeMode, setActiveMode] = useState<"DIRECT_CUTI" | "ADJUST_SALDO">("DIRECT_CUTI");
 
   // State Tab 1: Input & Plot Cuti Langsung
@@ -152,17 +165,56 @@ export default function HcAdjustCutiModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setActiveMode("DIRECT_CUTI");
+    if (!isOpen) return;
+    setActiveMode("DIRECT_CUTI");
+    setOperation("ADD");
+    setAdjustDays(1);
+    setAdjustReason("");
+
+    if (editingCuti) {
+      setJenisCuti(editingCuti.jenis_cuti || "Tahunan");
+      setPotongSaldo(editingCuti.is_potong_saldo !== false);
+      const cleanedReason = (editingCuti.alasan || "")
+        .replace(/\[DATES:.*?\]/g, "")
+        .replace(/\[INPUT LANGSUNG HC\]/g, "")
+        .trim();
+      setDirectReason(cleanedReason);
+
+      const parsedDates: Date[] = [];
+      const datesMatch = editingCuti.alasan?.match(/\[DATES:\s*([^\]]+)\]/);
+      if (datesMatch) {
+        for (const ds of datesMatch[1].split(",").map((s) => s.trim()).filter(Boolean)) {
+          const [yy, mm, dd] = ds.split("-").map(Number);
+          if (yy && mm && dd) parsedDates.push(new Date(yy, mm - 1, dd));
+        }
+      } else if (editingCuti.tanggal_mulai && editingCuti.tanggal_selesai) {
+        const start = new Date(editingCuti.tanggal_mulai);
+        const end = new Date(editingCuti.tanggal_selesai);
+        const cur = new Date(start);
+        while (cur <= end) {
+          parsedDates.push(new Date(cur));
+          cur.setDate(cur.getDate() + 1);
+        }
+      }
+      setSelectedDates(parsedDates);
+
+      if (parsedDates.length > 0) {
+        const first = parsedDates[0];
+        const target =
+          first.getDate() >= 26
+            ? new Date(first.getFullYear(), first.getMonth() + 1, 1)
+            : first;
+        setSelectedPeriod(
+          `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}`
+        );
+      }
+    } else {
       setJenisCuti("Tahunan");
       setPotongSaldo(true);
       setSelectedDates([]);
       setDirectReason("");
-      setOperation("ADD");
-      setAdjustDays(1);
-      setAdjustReason("");
     }
-  }, [isOpen, karyawan?.id]);
+  }, [isOpen, karyawan?.id, editingCuti]);
 
   const periodDates = useMemo(() => {
     if (!selectedPeriod) return [];
@@ -325,9 +377,15 @@ export default function HcAdjustCutiModal({
       showErrorToast("Isi keterangan / dasar input cuti oleh HC.");
       return;
     }
-    if (potongSaldo && projectedDirectSaldo < 0) {
+    const oldRefund =
+      editingCuti && editingCuti.is_potong_saldo !== false
+        ? Number(editingCuti.jumlah_hari || 0)
+        : 0;
+    const effectiveProjectedSaldo = currentSaldo + oldRefund - (potongSaldo ? selectedDates.length : 0);
+
+    if (potongSaldo && effectiveProjectedSaldo < 0) {
       showErrorToast(
-        `Sisa saldo cuti (${currentSaldo} hari) tidak mencukupi untuk dipotong ${selectedDates.length} hari.`
+        `Sisa saldo cuti (${currentSaldo + oldRefund} hari) tidak mencukupi untuk dipotong ${selectedDates.length} hari.`
       );
       return;
     }
@@ -335,25 +393,42 @@ export default function HcAdjustCutiModal({
     setIsSubmitting(true);
     try {
       const res = await fetch("/api/cuti/hc-adjust", {
-        method: "POST",
+        method: editingCuti ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "DIRECT_CUTI",
-          actor_user_id: actorUserId,
-          actor_karyawan_id: actorKaryawanId,
-          karyawan_id: karyawan.id,
-          jenis_cuti: jenisCuti,
-          selected_dates: selectedDates.map((d) => formatDateKey(d)),
-          potong_saldo: potongSaldo,
-          keterangan: directReason.trim(),
-        }),
+        body: JSON.stringify(
+          editingCuti
+            ? {
+                cuti_id: editingCuti.id,
+                actor_user_id: actorUserId,
+                actor_karyawan_id: actorKaryawanId,
+                jenis_cuti: jenisCuti,
+                selected_dates: selectedDates.map((d) => formatDateKey(d)),
+                potong_saldo: potongSaldo,
+                keterangan: directReason.trim(),
+              }
+            : {
+                mode: "DIRECT_CUTI",
+                actor_user_id: actorUserId,
+                actor_karyawan_id: actorKaryawanId,
+                karyawan_id: karyawan.id,
+                jenis_cuti: jenisCuti,
+                selected_dates: selectedDates.map((d) => formatDateKey(d)),
+                potong_saldo: potongSaldo,
+                keterangan: directReason.trim(),
+              }
+        ),
       });
       const json = await res.json();
       if (!res.ok) {
         showErrorToast(json.message || "Gagal menyimpan plot cuti langsung.");
         return;
       }
-      showSuccessToast(json.message || "Cuti langsung berhasil disimpan & terplot.");
+      showSuccessToast(
+        json.message ||
+          (editingCuti
+            ? "Data cuti berhasil diperbarui & jadwal shift disinkronkan."
+            : "Cuti langsung berhasil disimpan & terplot.")
+      );
       onSuccess();
       onClose();
     } catch (err) {
@@ -416,7 +491,7 @@ export default function HcAdjustCutiModal({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="badge badge-sm bg-white/15 border-white/20 text-sky-200 font-bold uppercase tracking-wider text-[10px]">
-                Adjust Cuti — HC &amp; Admin
+                {isEditMode ? "Edit Input Cuti — HC & Admin" : "Adjust Cuti — HC & Admin"}
               </span>
               {karyawan.nip && (
                 <span className="text-[11px] font-mono tabular-nums text-blue-200">
@@ -452,8 +527,9 @@ export default function HcAdjustCutiModal({
         </div>
 
         {/* daisyUI 5 Tabs Box (2 Tab Terpadu dalam 1 Modal Adjust Cuti) */}
-        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 shrink-0">
-          <div role="tablist" className="tabs tabs-box bg-slate-200/70 p-1 rounded-xl grid grid-cols-2">
+        {!isEditMode && (
+          <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 shrink-0">
+            <div role="tablist" className="tabs tabs-box bg-slate-200/70 p-1 rounded-xl grid grid-cols-2">
             <button
               type="button"
               role="tab"
@@ -482,7 +558,8 @@ export default function HcAdjustCutiModal({
               <span>Adjust Kuota Saldo (+/-)</span>
             </button>
           </div>
-        </div>
+          </div>
+        )}
 
         {/* Modal Content */}
         <div className="flex-1 overflow-y-auto p-6">

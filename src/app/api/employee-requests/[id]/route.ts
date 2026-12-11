@@ -181,19 +181,40 @@ export async function PATCH(
       );
       const newOpeningId: string = openingResult.rows[0].id;
 
-      // Bundle assessment default: kategori "Umum" milik jabatan terkait.
-      // Bundle essay sengaja tidak dipasang otomatis; HC menambahkannya manual bila perlu.
+      // 3. Aktifkan otomatis seluruh assessment milik jabatan terkait
       const defaultBundle = await client.query(
         `INSERT INTO job_opening_assessments (job_opening_id, job_assessment_id, is_active)
          SELECT $1, ja.id, true
          FROM job_assessments ja
-         WHERE ja.job_id = $2
-           AND COALESCE(NULLIF(TRIM(ja.category), ''), 'Umum') = 'Umum'`,
+         WHERE ja.job_id = $2`,
         [newOpeningId, approvedRequest.job_id]
       );
       if (defaultBundle.rowCount === 0) {
         console.warn(
-          `Lowongan ${newOpeningId} dibuat tanpa bundle assessment: jabatan ${approvedRequest.job_id} belum punya soal kategori Umum.`
+          `Lowongan ${newOpeningId} dibuat tanpa assessment: jabatan ${approvedRequest.job_id} belum memiliki master soal assessment.`
+        );
+      }
+
+      // 4. Jika jabatan memiliki paket soal essay aktif, pasang otomatis ke lowongan; jika tidak ada, biarkan kosong
+      const essayBundleRes = await client.query<{ id: string }>(
+        `SELECT b.id
+         FROM public.job_essay_bundles b
+         WHERE b.job_id = $1
+           AND b.is_active = true
+         ORDER BY (
+           SELECT COUNT(*)
+           FROM public.job_essay_questions q
+           WHERE q.bundle_id = b.id
+         ) DESC, b.created_at ASC
+         LIMIT 1`,
+        [approvedRequest.job_id]
+      );
+
+      if (essayBundleRes.rows.length > 0) {
+        await client.query(
+          `INSERT INTO public.job_opening_essay_bundles (job_opening_id, bundle_id)
+           VALUES ($1, $2)`,
+          [newOpeningId, essayBundleRes.rows[0].id]
         );
       }
 
