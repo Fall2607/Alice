@@ -10,6 +10,7 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Grid,
   Users,
   X,
@@ -30,6 +31,7 @@ import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
 import HcAdjustCutiModal, { type EditingDirectCuti } from "./components/HcAdjustCutiModal";
+import { groupByCutiPeriod } from "@/app/lib/cutiPeriodUtils";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -82,6 +84,8 @@ interface KaryawanCuti {
   nama_jabatan?: string;
   sisa_cuti?: number;
   cuti_terpakai?: number;
+  tanggal_masuk?: string | null;
+  tanggal_habis_kontrak?: string | null;
 }
 
 interface SuratSakitRecord {
@@ -193,6 +197,23 @@ export default function ApprovalCutiPage() {
   const [historyLeaves, setHistoryLeaves] = useState<CutiRecord[]>([]);
   const [historyAdjustLogs, setHistoryAdjustLogs] = useState<HcAdjustLogItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [openHistoryPeriodKey, setOpenHistoryPeriodKey] = useState<string | null>(null);
+
+  const historyPeriodGroups = useMemo(() => {
+    return groupByCutiPeriod<CutiRecord>({
+      employee: selectedKaryawan,
+      leaves: historyLeaves,
+      getLeaveDate: (c) => c.tanggal_mulai || c.tanggal_pengajuan,
+    });
+  }, [selectedKaryawan, historyLeaves]);
+
+  useEffect(() => {
+    if (historyPeriodGroups.length > 0) {
+      setOpenHistoryPeriodKey(historyPeriodGroups[0].key);
+    } else {
+      setOpenHistoryPeriodKey(null);
+    }
+  }, [historyPeriodGroups]);
   const [adjustTargetKaryawan, setAdjustTargetKaryawan] = useState<KaryawanCuti | null>(null);
   const [editingDirectCuti, setEditingDirectCuti] = useState<EditingDirectCuti | null>(null);
   const [deletingCutiId, setDeletingCutiId] = useState<string | null>(null);
@@ -1641,9 +1662,16 @@ export default function ApprovalCutiPage() {
                 <h3 className="text-lg font-bold tracking-tight">
                   Riwayat Cuti &amp; Penyesuaian Saldo
                 </h3>
-                <p className="text-xs text-blue-200 mt-0.5">
-                  {selectedKaryawan.nama_lengkap} • {selectedKaryawan.nama_departemen}
-                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p className="text-xs text-blue-200">
+                    {selectedKaryawan.nama_lengkap} • {selectedKaryawan.nama_departemen}
+                  </p>
+                  <span className="badge badge-xs bg-white/15 border-white/25 text-white font-semibold">
+                    {selectedKaryawan.tanggal_habis_kontrak
+                      ? `Kontrak s/d ${new Date(selectedKaryawan.tanggal_habis_kontrak).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`
+                      : "Karyawan Tetap (Periode Tahunan)"}
+                  </span>
+                </div>
               </div>
               <button
                 type="button"
@@ -1656,7 +1684,7 @@ export default function ApprovalCutiPage() {
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-5 bg-slate-50/30 flex-1">
+            <div className="p-6 overflow-y-auto space-y-5 bg-slate-50/40 flex-1">
               {historyLoading ? (
                 <div className="py-16 flex flex-col items-center justify-center space-y-2">
                   <Loader2 className="w-8 h-8 text-[#0173b6] animate-spin" />
@@ -1664,155 +1692,211 @@ export default function ApprovalCutiPage() {
                 </div>
               ) : (
                 <>
-                  {/* Bagian 1: Riwayat Cuti Disetujui */}
-                  <div className="space-y-2.5">
+                  {/* Bagian 1: Riwayat Cuti Disetujui Per Periode */}
+                  <div className="space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Daftar Cuti Disetujui ({historyLeaves.length})
+                      Riwayat Cuti Disetujui ({historyLeaves.length})
                     </h4>
-                    {historyLeaves.length === 0 ? (
-                      <div className="py-8 text-center text-slate-400 text-xs font-bold bg-white rounded-xl border border-dashed border-slate-200">
+                    {historyPeriodGroups.length === 0 ? (
+                      <div className="py-10 text-center text-slate-400 text-xs font-bold bg-white rounded-2xl border border-dashed border-slate-200">
                         Belum ada riwayat cuti yang disetujui untuk pegawai ini.
                       </div>
                     ) : (
-                      <div className="grid gap-3">
-                        {historyLeaves.map((cuti) => {
-                          const cleanReason = (cuti.alasan || "")
-                            .replace(/\[DATES:.*?\]/g, "")
-                            .replace(/\[INPUT LANGSUNG HC\]/g, "")
-                            .trim();
-                          const isDirectHc =
-                            Boolean(cuti.created_by_hc_name) ||
-                            Boolean(cuti.alasan?.includes("[INPUT LANGSUNG HC]"));
-
+                      <div className="space-y-3">
+                        {historyPeriodGroups.map((period, pIdx) => {
+                          const isOpen = openHistoryPeriodKey === period.key;
+                          const totalDaysInPeriod = period.leaves.reduce(
+                            (acc, item) => acc + (Number(item.jumlah_hari) || 0),
+                            0
+                          );
                           return (
                             <div
-                              key={cuti.id}
-                              className="p-4 bg-white border border-slate-200 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                              key={period.key}
+                              className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden"
                             >
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="badge badge-sm badge-success text-[10px] font-bold text-white">
-                                    {cuti.jenis_cuti}
-                                  </span>
-                                  {isDirectHc && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0173b6] border border-blue-200">
-                                      Input Langsung HC
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenHistoryPeriodKey((prev) =>
+                                    prev === period.key ? null : period.key
+                                  )
+                                }
+                                className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-extrabold text-[#05445e]">
+                                      {period.title}
                                     </span>
-                                  )}
-                                  {cuti.is_potong_saldo === false && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                      Tanpa Potong Saldo
-                                    </span>
-                                  )}
-                                  <span className="text-[11px] font-mono text-slate-400">
-                                    ID: {cuti.id.substring(0, 8)}
-                                  </span>
-                                </div>
-                                <p className="text-xs font-bold text-slate-700 font-mono tabular-nums">
-                                  {new Date(cuti.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
-                                  {new Date(cuti.tanggal_selesai).toLocaleDateString("id-ID")}
-                                </p>
-                                {cleanReason && (
-                                  <p className="text-xs text-slate-500 italic">
-                                    &quot;{cleanReason}&quot;
-                                  </p>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                {isDirectHc && isHCAdminUser && (
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingDirectCuti({
-                                          id: cuti.id,
-                                          jenis_cuti: cuti.jenis_cuti,
-                                          tanggal_mulai: cuti.tanggal_mulai,
-                                          tanggal_selesai: cuti.tanggal_selesai,
-                                          jumlah_hari: cuti.jumlah_hari,
-                                          alasan: cuti.alasan,
-                                          is_potong_saldo: cuti.is_potong_saldo ?? undefined,
-                                        });
-                                        setIsModalHistoryOpen(false);
-                                        setAdjustTargetKaryawan(selectedKaryawan);
-                                      }}
-                                      className="btn btn-xs bg-white hover:bg-blue-50 text-[#0173b6] border border-blue-200 rounded-lg font-bold gap-1"
-                                      title="Edit Cuti Input HC"
-                                    >
-                                      <Pencil size={12} />
-                                      <span>Edit</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={deletingCutiId === cuti.id}
-                                      onClick={async () => {
-                                        const confirm = await Swal.fire({
-                                          title: "Hapus Data Cuti HC?",
-                                          html: `<p class="text-sm text-slate-600">Data cuti <b>${cuti.jenis_cuti}</b> (${cuti.jumlah_hari} hari) akan dihapus, jadwal shift akan dikembalikan, ${
-                                            cuti.is_potong_saldo !== false
-                                              ? "dan saldo cuti akan dikembalikan."
-                                              : "tanpa perubahan saldo."
-                                          }</p>`,
-                                          icon: "warning",
-                                          showCancelButton: true,
-                                          confirmButtonText: "Ya, Hapus",
-                                          cancelButtonText: "Batal",
-                                          confirmButtonColor: "#e11d48",
-                                        });
-                                        if (!confirm.isConfirmed) return;
-
-                                        setDeletingCutiId(cuti.id);
-                                        try {
-                                          const delRes = await fetch(`${baseUrl}/cuti/hc-adjust`, {
-                                            method: "DELETE",
-                                            headers: { "Content-Type": "application/json" },
-                                            body: JSON.stringify({
-                                              cuti_id: cuti.id,
-                                              actor_user_id: userInfo?.id,
-                                              actor_karyawan_id: userInfo?.karyawan_id,
-                                            }),
-                                          });
-                                          const delJson = await delRes.json();
-                                          if (!delRes.ok) {
-                                            showErrorToast(delJson.message || "Gagal menghapus data cuti.");
-                                            return;
-                                          }
-                                          showSuccessToast(delJson.message || "Data cuti berhasil dihapus.");
-                                          await Promise.all([
-                                            fetchHistoryLeaves(selectedKaryawan),
-                                            fetchKaryawanList(true),
-                                            fetchData(currentDate),
-                                          ]);
-                                        } catch (err) {
-                                          console.error(err);
-                                          showErrorToast("Terjadi kesalahan jaringan saat menghapus data cuti.");
-                                        } finally {
-                                          setDeletingCutiId(null);
-                                        }
-                                      }}
-                                      className="btn btn-xs bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-bold gap-1"
-                                      title="Hapus Cuti Input HC"
-                                    >
-                                      {deletingCutiId === cuti.id ? (
-                                        <Loader2 size={12} className="animate-spin" />
-                                      ) : (
-                                        <Trash2 size={12} />
-                                      )}
-                                      <span>Hapus</span>
-                                    </button>
+                                    {pIdx === 0 && (
+                                      <span className="badge badge-xs bg-sky-50 text-[#0173b6] border-sky-200 font-bold">
+                                        Terbaru
+                                      </span>
+                                    )}
                                   </div>
-                                )}
-
-                                <div className="px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[80px] shrink-0">
-                                  <p className="text-lg font-black text-[#0173b6] font-mono tabular-nums leading-none">
-                                    {cuti.jumlah_hari}
-                                  </p>
-                                  <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
-                                    Hari Cuti
+                                  <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                    {period.dateRangeLabel}
                                   </p>
                                 </div>
-                              </div>
+
+                                <div className="flex items-center gap-2.5 shrink-0">
+                                  <span className="badge badge-sm bg-blue-50 text-[#0173b6] border-blue-200 font-mono tabular-nums font-bold">
+                                    {period.leaves.length} Cuti • {totalDaysInPeriod} Hr
+                                  </span>
+                                  <ChevronDown
+                                    size={18}
+                                    className={`text-slate-400 transition-transform duration-200 ${
+                                      isOpen ? "rotate-180 text-[#0173b6]" : ""
+                                    }`}
+                                  />
+                                </div>
+                              </button>
+
+                              {isOpen && (
+                                <div className="px-5 pb-5 pt-3 space-y-2.5 border-t border-slate-100">
+                                  {period.leaves.map((cuti) => {
+                                    const cleanReason = (cuti.alasan || "")
+                                      .replace(/\[DATES:.*?\]/g, "")
+                                      .replace(/\[INPUT LANGSUNG HC\]/g, "")
+                                      .trim();
+                                    const isDirectHc =
+                                      Boolean(cuti.created_by_hc_name) ||
+                                      Boolean(cuti.alasan?.includes("[INPUT LANGSUNG HC]"));
+
+                                    return (
+                                      <div
+                                        key={cuti.id}
+                                        className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                                      >
+                                        <div className="space-y-1">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="badge badge-sm badge-success text-[10px] font-bold text-white">
+                                              {cuti.jenis_cuti}
+                                            </span>
+                                            {isDirectHc && (
+                                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0173b6] border border-blue-200">
+                                                Input Langsung HC
+                                              </span>
+                                            )}
+                                            {cuti.is_potong_saldo === false && (
+                                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                Tanpa Potong Saldo
+                                              </span>
+                                            )}
+                                            <span className="text-[11px] font-mono text-slate-400">
+                                              ID: {cuti.id.substring(0, 8)}
+                                            </span>
+                                          </div>
+                                          <p className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+                                            {new Date(cuti.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
+                                            {new Date(cuti.tanggal_selesai).toLocaleDateString("id-ID")}
+                                          </p>
+                                          {cleanReason && (
+                                            <p className="text-xs text-slate-500 italic">
+                                              &quot;{cleanReason}&quot;
+                                            </p>
+                                          )}
+                                        </div>
+
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          {isDirectHc && isHCAdminUser && (
+                                            <div className="flex items-center gap-1.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setEditingDirectCuti({
+                                                    id: cuti.id,
+                                                    jenis_cuti: cuti.jenis_cuti,
+                                                    tanggal_mulai: cuti.tanggal_mulai,
+                                                    tanggal_selesai: cuti.tanggal_selesai,
+                                                    jumlah_hari: cuti.jumlah_hari,
+                                                    alasan: cuti.alasan,
+                                                    is_potong_saldo: cuti.is_potong_saldo ?? undefined,
+                                                  });
+                                                  setIsModalHistoryOpen(false);
+                                                  setAdjustTargetKaryawan(selectedKaryawan);
+                                                }}
+                                                className="btn btn-xs bg-white hover:bg-blue-50 text-[#0173b6] border border-blue-200 rounded-lg font-bold gap-1"
+                                                title="Edit Cuti Input HC"
+                                              >
+                                                <Pencil size={12} />
+                                                <span>Edit</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={deletingCutiId === cuti.id}
+                                                onClick={async () => {
+                                                  const confirm = await Swal.fire({
+                                                    title: "Hapus Data Cuti HC?",
+                                                    html: `<p class="text-sm text-slate-600">Data cuti <b>${cuti.jenis_cuti}</b> (${cuti.jumlah_hari} hari) akan dihapus, jadwal shift akan dikembalikan, ${
+                                                      cuti.is_potong_saldo !== false
+                                                        ? "dan saldo cuti akan dikembalikan."
+                                                        : "tanpa perubahan saldo."
+                                                    }</p>`,
+                                                    icon: "warning",
+                                                    showCancelButton: true,
+                                                    confirmButtonText: "Ya, Hapus",
+                                                    cancelButtonText: "Batal",
+                                                    confirmButtonColor: "#e11d48",
+                                                  });
+                                                  if (!confirm.isConfirmed) return;
+
+                                                  setDeletingCutiId(cuti.id);
+                                                  try {
+                                                    const delRes = await fetch(`${baseUrl}/cuti/hc-adjust`, {
+                                                      method: "DELETE",
+                                                      headers: { "Content-Type": "application/json" },
+                                                      body: JSON.stringify({
+                                                        cuti_id: cuti.id,
+                                                        actor_user_id: userInfo?.id,
+                                                        actor_karyawan_id: userInfo?.karyawan_id,
+                                                      }),
+                                                    });
+                                                    const delJson = await delRes.json();
+                                                    if (!delRes.ok) {
+                                                      showErrorToast(delJson.message || "Gagal menghapus data cuti.");
+                                                      return;
+                                                    }
+                                                    showSuccessToast(delJson.message || "Data cuti berhasil dihapus.");
+                                                    await Promise.all([
+                                                      fetchHistoryLeaves(selectedKaryawan),
+                                                      fetchKaryawanList(true),
+                                                      fetchData(currentDate),
+                                                    ]);
+                                                  } catch (err) {
+                                                    console.error(err);
+                                                    showErrorToast("Terjadi kesalahan jaringan saat menghapus data cuti.");
+                                                  } finally {
+                                                    setDeletingCutiId(null);
+                                                  }
+                                                }}
+                                                className="btn btn-xs bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-bold gap-1"
+                                                title="Hapus Cuti Input HC"
+                                              >
+                                                {deletingCutiId === cuti.id ? (
+                                                  <Loader2 size={12} className="animate-spin" />
+                                                ) : (
+                                                  <Trash2 size={12} />
+                                                )}
+                                                <span>Hapus</span>
+                                              </button>
+                                            </div>
+                                          )}
+
+                                          <div className="px-3.5 py-2 bg-blue-50 border border-blue-100 rounded-xl text-center min-w-[74px] shrink-0">
+                                            <p className="text-base font-black text-[#0173b6] font-mono tabular-nums leading-none">
+                                              {cuti.jumlah_hari}
+                                            </p>
+                                            <p className="text-[9px] font-bold text-[#0173b6] uppercase tracking-wider mt-1">
+                                              Hari Cuti
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1820,9 +1904,9 @@ export default function ApprovalCutiPage() {
                     )}
                   </div>
 
-                  {/* Bagian 2: Log Audit Penyesuaian Saldo & Input HC */}
+                  {/* Bagian 2: Log Audit Penyesuaian Saldo & Input HC (Terpisah di Bawah) */}
                   {historyAdjustLogs.length > 0 && (
-                    <div className="space-y-2.5 pt-3 border-t border-slate-200/80">
+                    <div className="space-y-2.5 pt-4 border-t border-slate-200/80">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Log Penyesuaian Saldo &amp; Input HC ({historyAdjustLogs.length})
                       </h4>

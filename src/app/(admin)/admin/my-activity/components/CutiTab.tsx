@@ -18,6 +18,9 @@ import {
   Upload,
   Trash2,
   ExternalLink,
+  Layers,
+  X,
+  ChevronDown,
 } from "lucide-react";
 import Select, { type StylesConfig } from "react-select";
 import Swal from "sweetalert2";
@@ -28,6 +31,10 @@ import {
   getCutiTypeConfig,
   isCutiKhususType,
 } from "@/app/lib/cutiConstants";
+import {
+  groupByCutiPeriod,
+  type EmployeePeriodMeta,
+} from "@/app/lib/cutiPeriodUtils";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -130,9 +137,26 @@ const parseLeaveReason = (rawReason?: string | null) => {
 
 export default function CutiTab() {
   const [leaveBalance, setLeaveBalance] = useState<number>(0);
+  const [employeePeriodMeta, setEmployeePeriodMeta] = useState<EmployeePeriodMeta | null>(null);
   const [leaveHistory, setLeaveHistory] = useState<readonly LeaveHistoryItem[]>([]);
   const [delegationPeers, setDelegationPeers] = useState<readonly PeerEmployee[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("Semua");
+  const [isAllHistoryModalOpen, setIsAllHistoryModalOpen] = useState(false);
+  const [openMyActivityPeriodKey, setOpenMyActivityPeriodKey] = useState<string | null>(null);
+
+  const myActivityPeriodGroups = useMemo(() => {
+    return groupByCutiPeriod({
+      employee: employeePeriodMeta,
+      leaves: leaveHistory,
+      getLeaveDate: (c) => c.tanggal_mulai,
+    });
+  }, [employeePeriodMeta, leaveHistory]);
+
+  useEffect(() => {
+    if (isAllHistoryModalOpen && myActivityPeriodGroups.length > 0) {
+      setOpenMyActivityPeriodKey(myActivityPeriodGroups[0].key);
+    }
+  }, [isAllHistoryModalOpen, myActivityPeriodGroups]);
 
   const [leaveForm, setLeaveForm] = useState({
     tanggal_kembali: "",
@@ -352,6 +376,10 @@ export default function CutiTab() {
       if (karyawanRes.ok) {
         const kData = await karyawanRes.json();
         setLeaveBalance(kData.sisa_cuti !== undefined ? kData.sisa_cuti : 0);
+        setEmployeePeriodMeta({
+          tanggal_masuk: kData.tanggal_masuk ?? null,
+          tanggal_habis_kontrak: kData.tanggal_habis_kontrak ?? null,
+        });
 
         const combinedPeers: PeerEmployee[] = [];
         if (kData.departemen_id) {
@@ -1295,8 +1323,8 @@ export default function CutiTab() {
               </div>
             </div>
 
-            {/* List Riwayat Cuti dengan Custom Scroll */}
-            <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
+            {/* List Riwayat Cuti (4 Terbaru) */}
+            <div className="space-y-2.5">
               {isLoading ? (
                 Array.from({ length: 3 }).map((_, i) => (
                   <div key={i} className="h-20 bg-slate-50 rounded-xl animate-pulse" />
@@ -1309,7 +1337,7 @@ export default function CutiTab() {
                   </p>
                 </div>
               ) : (
-                filteredHistory.map((item) => {
+                filteredHistory.slice(0, 4).map((item) => {
                   const { cleanReason, delegasi } = parseLeaveReason(item.alasan);
                   const canEdit =
                     item.status !== "Ditolak" &&
@@ -1421,9 +1449,233 @@ export default function CutiTab() {
                 })
               )}
             </div>
+
+            {leaveHistory.length > 0 && (
+              <div className="pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsAllHistoryModalOpen(true)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-[#0173b6] text-[#05445e] hover:text-white border border-slate-200/90 hover:border-[#0173b6] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+                >
+                  <Layers size={15} />
+                  <span>Lihat Semua Riwayat Per Periode ({leaveHistory.length})</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Modal Lihat Semua Riwayat Cuti (Accordion Per Periode Kontrak / Tahunan) */}
+      {isAllHistoryModalOpen && (
+        <dialog className="modal modal-open modal-middle">
+          <div className="modal-box max-w-3xl w-full p-0 rounded-2xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden border border-slate-200 bg-white">
+            <div className="px-6 py-4 bg-[#05445e] text-white flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold tracking-tight">
+                  Seluruh Riwayat Pengajuan Cuti
+                </h3>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <span className="badge badge-xs bg-white/15 border-white/25 text-white font-semibold">
+                    {employeePeriodMeta?.tanggal_habis_kontrak
+                      ? `Periode Kontrak (s/d ${new Date(employeePeriodMeta.tanggal_habis_kontrak).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })})`
+                      : "Karyawan Tetap (Periode Tahunan)"}
+                  </span>
+                  <span className="text-xs text-blue-200 font-mono tabular-nums">
+                    Total {leaveHistory.length} Pengajuan
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAllHistoryModalOpen(false)}
+                className="btn btn-sm btn-circle btn-ghost text-white/80 hover:text-white hover:bg-white/10"
+                title="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-3 bg-slate-50/40 flex-1">
+              {myActivityPeriodGroups.map((period, pIdx) => {
+                const isOpen = openMyActivityPeriodKey === period.key;
+                const approvedDays = period.leaves
+                  .filter((l) => l.status === "Disetujui")
+                  .reduce((acc, l) => acc + (Number(l.jumlah_hari) || 0), 0);
+
+                return (
+                  <div
+                    key={period.key}
+                    className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenMyActivityPeriodKey((prev) =>
+                          prev === period.key ? null : period.key
+                        )
+                      }
+                      className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-[#05445e]">
+                            {period.title}
+                          </span>
+                          {pIdx === 0 && (
+                            <span className="badge badge-xs bg-sky-50 text-[#0173b6] border-sky-200 font-bold">
+                              Terbaru
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                          {period.dateRangeLabel}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <span className="badge badge-sm bg-blue-50 text-[#0173b6] border-blue-200 font-mono tabular-nums font-bold">
+                            {period.leaves.length} Pengajuan
+                          </span>
+                          <span className="badge badge-sm bg-emerald-50 text-emerald-700 border-emerald-200 font-mono tabular-nums font-bold">
+                            {approvedDays} Hr Disetujui
+                          </span>
+                        </div>
+                        <ChevronDown
+                          size={18}
+                          className={`text-slate-400 transition-transform duration-200 ${
+                            isOpen ? "rotate-180 text-[#0173b6]" : ""
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                    <div className="px-5 pb-5 pt-3 space-y-2.5 border-t border-slate-100">
+                      {period.leaves.map((item) => {
+                        const { cleanReason, delegasi } = parseLeaveReason(item.alasan);
+                        const canEdit =
+                          item.status !== "Ditolak" &&
+                          item.status !== "Batal" &&
+                          item.status !== "Menunggu Pembatalan" &&
+                          checkHariH(item.tanggal_mulai);
+
+                        return (
+                          <div
+                            key={item.id}
+                            className="p-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-bold text-slate-900 truncate">
+                                  {item.type}
+                                </span>
+                                {isCutiKhususType(item.type) && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-cyan-50 text-cyan-800 border border-cyan-200">
+                                    Khusus
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold font-mono tabular-nums bg-blue-50 text-primary border border-blue-200">
+                                  {item.jumlah_hari} Hari
+                                </span>
+                              </div>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                  item.status === "Disetujui"
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                                    : item.status?.includes("Menunggu")
+                                    ? "bg-amber-50 text-amber-800 border-amber-300"
+                                    : "bg-rose-50 text-rose-800 border-rose-300"
+                                }`}
+                              >
+                                {item.status || "Menunggu"}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-1.5 text-slate-800 font-semibold font-mono tabular-nums">
+                                <Calendar size={13} className="text-primary shrink-0" />
+                                <span>{item.range}</span>
+                              </div>
+                              {delegasi && (
+                                <span className="text-[11px] text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                                  Delegasi: <strong className="text-slate-800">{delegasi}</strong>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-end justify-between gap-3 pt-1 border-t border-slate-200/70">
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <p className="text-[11px] text-slate-600 italic">
+                                  <span className="not-italic font-semibold text-slate-700">Keperluan: </span>
+                                  &quot;{cleanReason}&quot;
+                                </p>
+                                {item.lampiran_url && (
+                                  <a
+                                    href={item.lampiran_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0173b6] hover:underline"
+                                  >
+                                    <ExternalLink size={11} />
+                                    <span>Lihat Lampiran Bukti</span>
+                                  </a>
+                                )}
+                              </div>
+                              {canEdit && (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsAllHistoryModalOpen(false);
+                                      openRescheduleModal(item);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold min-h-[30px]"
+                                  >
+                                    <Edit size={11} />
+                                    <span>Ganti</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsAllHistoryModalOpen(false);
+                                      handleCancelCuti(item);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-lg text-xs font-bold min-h-[30px]"
+                                  >
+                                    <XCircle size={11} />
+                                    <span>Batal</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="modal-action mt-0 px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsAllHistoryModalOpen(false)}
+                className="btn btn-sm min-h-[40px] px-5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 rounded-xl text-xs font-bold"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+          <form method="dialog" className="modal-backdrop bg-slate-900/55 backdrop-blur-xs">
+            <button type="button" onClick={() => setIsAllHistoryModalOpen(false)}>
+              close
+            </button>
+          </form>
+        </dialog>
+      )}
 
       {/* Modal Reschedule (Standard Admin Modal) */}
       {isRescheduleModalOpen && rescheduleData && (
