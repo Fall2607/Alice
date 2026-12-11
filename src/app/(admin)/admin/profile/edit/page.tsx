@@ -446,6 +446,18 @@ export default function EditProfileCompletePage() {
     try {
       const formData = new FormData();
       formData.append("folder", "karyawan");
+      const rawDocType =
+        typeof isOtherDocIndex === "number"
+          ? otherDocuments[isOtherDocIndex]?.nama_dokumen?.trim() || "dokumen-tambahan"
+          : targetKey.replace(/_url$/, "");
+      formData.append("doc_type", rawDocType);
+      if (identity.nama_lengkap?.trim()) {
+        formData.append("owner_name", identity.nama_lengkap.trim());
+      }
+      const ownerIdentifier = (nip || karyawanId?.slice(0, 8) || "").trim();
+      if (ownerIdentifier) {
+        formData.append("owner_id", ownerIdentifier);
+      }
       formData.append("file", file);
 
       const res = await fetch("/api/upload?folder=karyawan", {

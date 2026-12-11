@@ -13,6 +13,45 @@ function resolveUploadFolder(rawFolder: string | null): AllowedFolder | "" {
   return "";
 }
 
+function slugifySegment(value: string, maxLen = 40): string {
+  return value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLen)
+    .replace(/-+$/g, "");
+}
+
+function buildStructuredFileName(
+  file: File,
+  options: {
+    readonly docType?: string | null;
+    readonly ownerName?: string | null;
+    readonly ownerId?: string | null;
+  }
+): string {
+  const originalName = file.name || "dokumen";
+  const lastDot = originalName.lastIndexOf(".");
+  const ext =
+    lastDot > 0 && lastDot < originalName.length - 1
+      ? originalName.slice(lastDot + 1).toLowerCase().replace(/[^a-z0-9]/g, "")
+      : "";
+
+  const docSlug = slugifySegment(options.docType || "", 32);
+  const nameSlug = slugifySegment(options.ownerName || "", 36);
+  const idSlug = slugifySegment(options.ownerId || "", 20);
+
+  const parts = [docSlug, nameSlug, idSlug].filter(Boolean);
+  if (parts.length === 0) {
+    return originalName;
+  }
+
+  const baseName = parts.join("-");
+  return ext ? `${baseName}.${ext}` : baseName;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -27,6 +66,16 @@ export async function POST(req: NextRequest) {
     const targetFolder = resolveUploadFolder(
       typeof formFolder === "string" ? formFolder : queryFolder
     );
+
+    const docType = formData.get("doc_type") ?? formData.get("type");
+    const ownerName = formData.get("owner_name");
+    const ownerId = formData.get("owner_id");
+
+    const structuredFileName = buildStructuredFileName(file, {
+      docType: typeof docType === "string" ? docType : null,
+      ownerName: typeof ownerName === "string" ? ownerName : null,
+      ownerId: typeof ownerId === "string" ? ownerId : null,
+    });
 
     // URL Storage Server di Proxmox (LXC Ubuntu)
     const baseStorageUrl =
@@ -43,7 +92,7 @@ export async function POST(req: NextRequest) {
     if (targetFolder) {
       forwardFormData.append("folder", targetFolder);
     }
-    forwardFormData.append("file", file);
+    forwardFormData.append("file", file, structuredFileName);
 
     const response = await fetch(storageUrl, {
       method: "POST",
@@ -68,7 +117,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       url: data.url,
-      name: data.name,
+      name: data.name || structuredFileName,
       folder: data.folder || targetFolder || "root",
     });
   } catch (error) {

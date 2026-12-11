@@ -94,6 +94,10 @@ export default function Step6Page() {
         const docKeys = Object.keys(state.documents) as Array<keyof typeof state.documents>;
         let hasError = false;
 
+        const ownerName = String(state.identity.fullName || "").trim();
+        const rawNik = String(state.identity.ktp || "").replace(/\s+/g, "").trim();
+        const ownerId = rawNik ? rawNik.slice(-6) : String(slug || "").slice(0, 8);
+
         for (const key of docKeys) {
             const file = state.documents[key];
             if (file) {
@@ -101,6 +105,9 @@ export default function Step6Page() {
                 
                 const formData = new FormData();
                 formData.append("folder", "pelamar");
+                formData.append("doc_type", key);
+                if (ownerName) formData.append("owner_name", ownerName);
+                if (ownerId) formData.append("owner_id", ownerId);
                 formData.append("file", file);
                 formData.append("type", key);
 
@@ -126,6 +133,9 @@ export default function Step6Page() {
                     setLoadingText(`Mengupload ${doc.name}...`);
                     const formData = new FormData();
                     formData.append("folder", "pelamar");
+                    formData.append("doc_type", doc.name?.trim() || "dokumen-tambahan");
+                    if (ownerName) formData.append("owner_name", ownerName);
+                    if (ownerId) formData.append("owner_id", ownerId);
                     formData.append("file", doc.file);
                     formData.append("type", "other");
 
