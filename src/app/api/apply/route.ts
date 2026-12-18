@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
     // 0. Cek kategori lowongan (Medis / Non-Medis) untuk validasi wajib No. STR
     const openingCatRes = await client.query(
-      `SELECT COALESCE(j.jenis_job, '') AS category
+      `SELECT COALESCE(j.jenis_job::text, '') AS category
        FROM job_openings jo
        LEFT JOIN job j ON jo.job_id = j.id
        WHERE jo.id = $1
