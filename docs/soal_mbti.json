@@ -1,0 +1,211 @@
+{
+  "metadata": {
+    "judul": "Tes Kepribadian MBTI (Myers-Briggs Type Indicator)",
+    "instansi": "RSU Avisena",
+    "total_soal": 28,
+    "total_tahap": 4,
+    "durasi_menit": 15,
+    "instruksi": "Pada setiap nomor terdapat dua pernyataan (A dan B). Pilih salah satu pernyataan yang paling menggambarkan diri Anda. Tidak ada jawaban benar atau salah.",
+    "aturan_skoring": {
+      "tahap_1_EI": {
+        "dimensi": "Extrovert (E) vs Introvert (I)",
+        "opsi_A": "E",
+        "opsi_B": "I"
+      },
+      "tahap_2_SN": {
+        "dimensi": "Sensing (S) vs Intuition (N)",
+        "opsi_A": "S",
+        "opsi_B": "N"
+      },
+      "tahap_3_TF": {
+        "dimensi": "Thinking (T) vs Feeling (F)",
+        "opsi_A": "T",
+        "opsi_B": "F"
+      },
+      "tahap_4_JP": {
+        "dimensi": "Judging (J) vs Perceiving (P)",
+        "opsi_A": "J",
+        "opsi_B": "P"
+      },
+      "penentuan_tipe": "Untuk setiap pasangan dimensi, huruf dengan skor lebih tinggi terpilih. Jika skor seri (sama), dipilih huruf pertama (E, S, T, atau J)."
+    }
+  },
+  "tahapan": [
+    {
+      "stage": 1,
+      "dimensi": "EI",
+      "nama_tahap": "Tahap 1: Extrovert (E) vs Introvert (I)",
+      "opsi_a_kode": "E",
+      "opsi_b_kode": "I",
+      "soal": [
+        {
+          "id": 1,
+          "pernyataan_a": "Membutuhkan 'keluasan' dalam hidup",
+          "pernyataan_b": "Membutuhkan 'kedalaman' dalam hidup"
+        },
+        {
+          "id": 2,
+          "pernyataan_a": "Senang berinteraksi dengan orang lain",
+          "pernyataan_b": "Lebih senang sendiri"
+        },
+        {
+          "id": 3,
+          "pernyataan_a": "Mengungkap perasaan, emosi atau isi hatinya",
+          "pernyataan_b": "Menyimpan perasaan, emosi atau isi hatinya"
+        },
+        {
+          "id": 4,
+          "pernyataan_a": "Senang dan aktif dalam menjalin hubungan pertemanan",
+          "pernyataan_b": "Menyukai ketenangan dan kesendirian"
+        },
+        {
+          "id": 5,
+          "pernyataan_a": "Bertindak, baru kemudian (mungkin) berpikir",
+          "pernyataan_b": "Berpikir, baru kemudian (mungkin) bertindak"
+        },
+        {
+          "id": 6,
+          "pernyataan_a": "Ramah, banyak bicara, mudah akrab",
+          "pernyataan_b": "Tertutup, pendiam, butuh waktu untuk akrab"
+        },
+        {
+          "id": 7,
+          "pernyataan_a": "Motivasi diperoleh dari orang lain",
+          "pernyataan_b": "Motivasi diperoleh dari diri sendiri"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "dimensi": "SN",
+      "nama_tahap": "Tahap 2: Sensing (S) vs Intuition (N)",
+      "opsi_a_kode": "S",
+      "opsi_b_kode": "N",
+      "soal": [
+        {
+          "id": 8,
+          "pernyataan_a": "Melihat sesuatu secara spesifik dan detail",
+          "pernyataan_b": "Melihat sesuatu pada pola dan hubungan hubungannya"
+        },
+        {
+          "id": 9,
+          "pernyataan_a": "Orientasi untuk hidup saat ini",
+          "pernyataan_b": "Orientasi hidup untuk masa depan"
+        },
+        {
+          "id": 10,
+          "pernyataan_a": "Senang menangani hal-hal yg praktis (konkret)",
+          "pernyataan_b": "Senang membayangkan kemungkinan (imajinatif)"
+        },
+        {
+          "id": 11,
+          "pernyataan_a": "Menyukai sesuatu yg nyata dan dapat diukur",
+          "pernyataan_b": "Menyukai kemungkinan untuk berdaya cipta"
+        },
+        {
+          "id": 12,
+          "pernyataan_a": "Memulai segala sesuatu dari awal dan bertahap",
+          "pernyataan_b": "Bisa memulai darimana saja, melompat lompat"
+        },
+        {
+          "id": 13,
+          "pernyataan_a": "Bekerja bagian per bagian untuk gambaran besar",
+          "pernyataan_b": "Mempelajari desain keseluruhan untuk memadukan bagian"
+        },
+        {
+          "id": 14,
+          "pernyataan_a": "Menyukai adanya prosedur, rutin dan teratur",
+          "pernyataan_b": "Menyukai variasi dan perubahan"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "dimensi": "TF",
+      "nama_tahap": "Tahap 3: Thinking (T) vs Feeling (F)",
+      "opsi_a_kode": "T",
+      "opsi_b_kode": "F",
+      "soal": [
+        {
+          "id": 15,
+          "pernyataan_a": "Memutuskan dengan \"kepala\"",
+          "pernyataan_b": "Memutuskan dengan \"Hati\""
+        },
+        {
+          "id": 16,
+          "pernyataan_a": "Menjalankan sesuatu berdasarkan logika",
+          "pernyataan_b": "Menjalankan sesuatu berdasarkan keyakinan pribadi"
+        },
+        {
+          "id": 17,
+          "pernyataan_a": "Mengutamakan keadilan dan hak kewajiban",
+          "pernyataan_b": "Mengutamakan hubungan dan keharmonisan"
+        },
+        {
+          "id": 18,
+          "pernyataan_a": "Menyukai peran sebagai pengamat luar",
+          "pernyataan_b": "Menyukai peran sebagai partisipan terlibat"
+        },
+        {
+          "id": 19,
+          "pernyataan_a": "Melihat sesuatu dengan sudut pandang luas",
+          "pernyataan_b": "Melihat sesuatu dengan sudut pandang pribadi"
+        },
+        {
+          "id": 20,
+          "pernyataan_a": "Spontan menemukan kekurangan, kritis",
+          "pernyataan_b": "Spontan memberikan penghargaan / pujian"
+        },
+        {
+          "id": 21,
+          "pernyataan_a": "Kuat dalam perencanaan dan analisa",
+          "pernyataan_b": "Kuat dalam memahami orang lain"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "dimensi": "JP",
+      "nama_tahap": "Tahap 4: Judging (J) vs Perceiving (P)",
+      "opsi_a_kode": "J",
+      "opsi_b_kode": "P",
+      "soal": [
+        {
+          "id": 22,
+          "pernyataan_a": "Menyukai pekerjaan dengan batas waktu tetap",
+          "pernyataan_b": "Menyukai pekerjaan yg fleksibel"
+        },
+        {
+          "id": 23,
+          "pernyataan_a": "Menyukai segala sesuatu yg runtut dan terstruktur",
+          "pernyataan_b": "Menyukai perubahan"
+        },
+        {
+          "id": 24,
+          "pernyataan_a": "Bekerja lebih dulu, baru bermain kemudian",
+          "pernyataan_b": "Bermain lebih dulu, baru bekerja kemudian"
+        },
+        {
+          "id": 25,
+          "pernyataan_a": "Menyukai batasan yang jelas dan kategori",
+          "pernyataan_b": "Menyukai kebebasan menjajagi tanpa batas"
+        },
+        {
+          "id": 26,
+          "pernyataan_a": "Menangani deadline dengan merencanakan",
+          "pernyataan_b": "Menghadapi deadline pada detik terakhir"
+        },
+        {
+          "id": 27,
+          "pernyataan_a": "Membuat rencana untuk antisipasi perubahan",
+          "pernyataan_b": "Fleksibel terhadap perubahan"
+        },
+        {
+          "id": 28,
+          "pernyataan_a": "Mengikuti aturan, berkomitmen pada janji",
+          "pernyataan_b": "Kurang rapi dan kurang terorganisir"
+        }
+      ]
+    }
+  ]
+}
