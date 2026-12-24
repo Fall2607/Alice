@@ -10,6 +10,7 @@ import {
   canUserAccessJobOpening,
   verifyAdminRequest,
 } from "@/app/lib/recruitmentAuth";
+import { ensureEssayReviewColumns } from "@/app/lib/essayReviewDb";
 
 export async function POST(req: NextRequest) {
   const client = await pool.connect();
@@ -508,6 +509,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
+    await ensureEssayReviewColumns();
     const { searchParams } = new URL(req.url);
     const jobOpeningId = searchParams.get("job_opening_id");
     const isAdminScope = searchParams.get("scope") === "admin";
@@ -565,6 +567,14 @@ export async function GET(req: NextRequest) {
         (etr.id IS NOT NULL) as essay_submitted,
         etr.review_decision as essay_review_decision,
         etr.reviewed_by_name as essay_reviewed_by_name,
+        etr.koor_score as essay_koor_score,
+        etr.koor_decision as essay_koor_decision,
+        etr.koor_reviewed_by_name as essay_koor_reviewed_by_name,
+        etr.koor_reviewed_at as essay_koor_reviewed_at,
+        etr.spv_score as essay_spv_score,
+        etr.spv_decision as essay_spv_decision,
+        etr.spv_reviewed_by_name as essay_spv_reviewed_by_name,
+        etr.spv_reviewed_at as essay_spv_reviewed_at,
         EXISTS (
           SELECT 1
           FROM public.job_opening_essay_bundles joeb

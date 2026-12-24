@@ -11,6 +11,7 @@ import {
   verifyAdminRequest,
 } from "@/app/lib/recruitmentAuth";
 import { getActiveEssayBundleForOpening } from "@/app/lib/essayAssessment";
+import { ensureEssayReviewColumns } from "@/app/lib/essayReviewDb";
 import {
   ensurePgTestResultsTable,
   getActivePgPackageForOpening,
@@ -85,6 +86,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       const sessionRow = assessmentRes.rows[0];
       const assessmentId = sessionRow.id;
       await ensurePgTestResultsTable();
+      await ensureEssayReviewColumns();
 
       const [mbti, disc, papi, cfit, essay, activeEssayBundle, pgResult, activePgPackage] = await Promise.all([
         pool.query(`SELECT * FROM mbti_test_results WHERE assessment_id = $1`, [assessmentId]),
@@ -93,7 +95,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
         pool.query(`SELECT * FROM cfit_test_results WHERE assessment_id = $1`, [assessmentId]),
         pool.query(
           `SELECT id, assessment_id, bundle_id, answers, time_spent_seconds, started_at, submitted_at,
-                  review_decision, review_notes, question_notes, reviewed_by_name, reviewed_at
+                  review_decision, review_notes, question_notes, reviewed_by_name, reviewed_at,
+                  koor_score, koor_decision, koor_notes, koor_question_notes, koor_reviewed_by_name, koor_reviewed_at,
+                  spv_score, spv_decision, spv_notes, spv_question_notes, spv_reviewed_by_name, spv_reviewed_at
            FROM public.essay_test_results
            WHERE assessment_id = $1
            LIMIT 1`,

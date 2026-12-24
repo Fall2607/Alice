@@ -9,6 +9,7 @@ import {
   Info,
   Loader2,
   Save,
+  ShieldCheck,
   UserCheck,
   XCircle,
 } from "lucide-react";
@@ -33,6 +34,20 @@ export interface EssayResultRecord {
   readonly question_notes: Record<string, string> | null;
   readonly reviewed_by_name: string | null;
   readonly reviewed_at: string | null;
+  // Layer 1: Koordinator
+  readonly koor_score?: number | string | null;
+  readonly koor_decision?: "LOLOS" | "TIDAK_LOLOS" | null;
+  readonly koor_notes?: string | null;
+  readonly koor_question_notes?: Record<string, string> | null;
+  readonly koor_reviewed_by_name?: string | null;
+  readonly koor_reviewed_at?: string | null;
+  // Layer 2: Supervisor
+  readonly spv_score?: number | string | null;
+  readonly spv_decision?: "LOLOS" | "TIDAK_LOLOS" | null;
+  readonly spv_notes?: string | null;
+  readonly spv_question_notes?: Record<string, string> | null;
+  readonly spv_reviewed_by_name?: string | null;
+  readonly spv_reviewed_at?: string | null;
 }
 
 interface EssayReviewPanelProps {
@@ -43,6 +58,32 @@ interface EssayReviewPanelProps {
   readonly onSaved: (updatedReview: Partial<EssayResultRecord>) => void;
 }
 
+type ReviewerLayer = "KOOR" | "SPV";
+
+function detectClientLayer(): ReviewerLayer {
+  if (typeof window === "undefined") return "KOOR";
+  try {
+    const raw = localStorage.getItem("user");
+    if (!raw) return "KOOR";
+    const parsed = JSON.parse(raw) as { role?: string };
+    const lower = (parsed.role || "").toLowerCase();
+    if (
+      lower.includes("supervisor") ||
+      lower.includes("spv") ||
+      lower.includes("direktur") ||
+      lower.includes("wadir") ||
+      lower.includes("manager") ||
+      lower.includes("manajer") ||
+      lower.includes("kabid")
+    ) {
+      return "SPV";
+    }
+  } catch {
+    return "KOOR";
+  }
+  return "KOOR";
+}
+
 export default function EssayReviewPanel({
   essayResult,
   essayRequired,
@@ -50,15 +91,13 @@ export default function EssayReviewPanel({
   canManageLowongan,
   onSaved,
 }: EssayReviewPanelProps) {
-  const [decision, setDecision] = useState<"LOLOS" | "TIDAK_LOLOS" | "">(
-    essayResult?.review_decision ?? ""
-  );
-  const [reviewNotes, setReviewNotes] = useState<string>(
-    essayResult?.review_notes ?? ""
-  );
-  const [questionNotes, setQuestionNotes] = useState<Record<string, string>>(
-    essayResult?.question_notes ?? {}
-  );
+  const defaultLayer = detectClientLayer();
+  const [activeLayer, setActiveLayer] = useState<ReviewerLayer>(defaultLayer);
+
+  const [scoreInput, setScoreInput] = useState<string>("");
+  const [decision, setDecision] = useState<"LOLOS" | "TIDAK_LOLOS" | "">("");
+  const [reviewNotes, setReviewNotes] = useState<string>("");
+  const [questionNotes, setQuestionNotes] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -66,15 +105,39 @@ export default function EssayReviewPanel({
   } | null>(null);
 
   useEffect(() => {
-    setDecision(essayResult?.review_decision ?? "");
-    setReviewNotes(essayResult?.review_notes ?? "");
-    setQuestionNotes(essayResult?.question_notes ?? {});
+    setActiveLayer(detectClientLayer());
+  }, [essayResult?.assessment_id]);
+
+  useEffect(() => {
+    if (!essayResult) return;
+    if (activeLayer === "SPV") {
+      setScoreInput(
+        essayResult.spv_score !== null && essayResult.spv_score !== undefined
+          ? String(essayResult.spv_score)
+          : ""
+      );
+      setDecision(essayResult.spv_decision ?? "");
+      setReviewNotes(essayResult.spv_notes ?? "");
+      setQuestionNotes(essayResult.spv_question_notes ?? {});
+    } else {
+      setScoreInput(
+        essayResult.koor_score !== null && essayResult.koor_score !== undefined
+          ? String(essayResult.koor_score)
+          : ""
+      );
+      setDecision(essayResult.koor_decision ?? "");
+      setReviewNotes(essayResult.koor_notes ?? "");
+      setQuestionNotes(essayResult.koor_question_notes ?? {});
+    }
     setFeedback(null);
-  }, [essayResult]);
+  }, [essayResult, activeLayer]);
 
   if (!essayRequired && !essayResult) {
     return null;
   }
+
+  const canEditActiveLayer =
+    canManageLowongan || activeLayer === defaultLayer;
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -84,7 +147,22 @@ export default function EssayReviewPanel({
 
   const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!essayResult) return;
+    if (!essayResult || !canEditActiveLayer) return;
+
+    const trimmedScore = scoreInput.trim();
+    const numericScore = Number(trimmedScore);
+    if (
+      trimmedScore === "" ||
+      !Number.isFinite(numericScore) ||
+      numericScore < 0 ||
+      numericScore > 100
+    ) {
+      setFeedback({
+        type: "error",
+        text: "Nilai angka wajib diisi antara 0 hingga 100.",
+      });
+      return;
+    }
 
     if (!decision) {
       setFeedback({
@@ -97,7 +175,7 @@ export default function EssayReviewPanel({
     if (!reviewNotes.trim()) {
       setFeedback({
         type: "error",
-        text: "Mohon isi catatan kualitatif hasil pemeriksaan jawaban essay.",
+        text: "Mohon isi catatan hasil penilaian tes essay.",
       });
       return;
     }
@@ -111,6 +189,8 @@ export default function EssayReviewPanel({
         headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           assessment_id: essayResult.assessment_id,
+          reviewer_layer: activeLayer,
+          score: numericScore,
           review_decision: decision,
           review_notes: reviewNotes.trim(),
           question_notes: questionNotes,
@@ -124,7 +204,11 @@ export default function EssayReviewPanel({
 
       setFeedback({
         type: "success",
-        text: "Penilaian tes essay berhasil disimpan.",
+        text:
+          data.message ||
+          `Penilaian tes essay layer ${
+            activeLayer === "SPV" ? "Supervisor" : "Koordinator"
+          } berhasil disimpan.`,
       });
       onSaved(data.review);
     } catch (error) {
@@ -135,6 +219,95 @@ export default function EssayReviewPanel({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const renderLayerSummaryCard = (
+    label: string,
+    icon: React.ReactNode,
+    score: number | string | null | undefined,
+    layerDecision: "LOLOS" | "TIDAK_LOLOS" | null | undefined,
+    notes: string | null | undefined,
+    reviewerName: string | null | undefined,
+    reviewedAt: string | null | undefined
+  ) => {
+    const isReviewed = Boolean(layerDecision);
+    const isPass = layerDecision === "LOLOS";
+
+    return (
+      <div
+        className={`p-4 rounded-xl border transition-all space-y-2 ${
+          !isReviewed
+            ? "bg-slate-50/70 border-slate-200"
+            : isPass
+            ? "bg-emerald-50/40 border-emerald-200"
+            : "bg-rose-50/40 border-rose-200"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+            <span
+              className={
+                !isReviewed
+                  ? "text-slate-400"
+                  : isPass
+                  ? "text-emerald-600"
+                  : "text-rose-600"
+              }
+            >
+              {icon}
+            </span>
+            <span>{label}</span>
+          </div>
+          {isReviewed ? (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                isPass
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-rose-100 text-rose-800"
+              }`}
+            >
+              {isPass ? "Lolos" : "Tidak Lolos"}
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-200/80 text-slate-500">
+              Belum Dinilai
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-baseline gap-2">
+          <span className="text-[10px] font-bold uppercase text-slate-400">
+            Nilai:
+          </span>
+          <span className="text-lg font-black font-mono tabular-nums text-slate-900">
+            {score !== null && score !== undefined ? Number(score).toFixed(0) : "-"}
+          </span>
+          {score !== null && score !== undefined && (
+            <span className="text-[11px] font-semibold text-slate-400">/ 100</span>
+          )}
+        </div>
+
+        {notes ? (
+          <p className="text-xs text-slate-600 italic leading-relaxed line-clamp-3">
+            &quot;{notes}&quot;
+          </p>
+        ) : (
+          <p className="text-[11px] text-slate-400 italic">
+            Belum ada catatan penilaian.
+          </p>
+        )}
+
+        {reviewerName && reviewedAt && (
+          <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-200/60">
+            Oleh <strong className="text-slate-600">{reviewerName}</strong> &bull;{" "}
+            {new Date(reviewedAt).toLocaleString("id-ID", {
+              dateStyle: "short",
+              timeStyle: "short",
+            })}
+          </p>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -155,24 +328,31 @@ export default function EssayReviewPanel({
             </p>
           </div>
         </div>
-
-        {essayResult?.review_decision && (
-          <span
-            className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
-              essayResult.review_decision === "LOLOS"
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : "bg-rose-50 text-rose-700 border-rose-200"
-            }`}
-          >
-            {essayResult.review_decision === "LOLOS" ? (
-              <CheckCircle2 size={14} />
-            ) : (
-              <XCircle size={14} />
-            )}
-            Essay: {essayResult.review_decision === "LOLOS" ? "Lolos" : "Tidak Lolos"}
-          </span>
-        )}
       </div>
+
+      {/* Ringkasan 2 Layer Penilaian (Koordinator & Supervisor) */}
+      {essayResult && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {renderLayerSummaryCard(
+            "Layer 1: Koordinator",
+            <UserCheck size={15} />,
+            essayResult.koor_score,
+            essayResult.koor_decision,
+            essayResult.koor_notes,
+            essayResult.koor_reviewed_by_name,
+            essayResult.koor_reviewed_at
+          )}
+          {renderLayerSummaryCard(
+            "Layer 2: Supervisor (SPV)",
+            <ShieldCheck size={15} />,
+            essayResult.spv_score,
+            essayResult.spv_decision,
+            essayResult.spv_notes,
+            essayResult.spv_reviewed_by_name,
+            essayResult.spv_reviewed_at
+          )}
+        </div>
+      )}
 
       {!essayResult ? (
         <div className="p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500 font-medium flex flex-col items-center gap-2">
@@ -219,6 +399,7 @@ export default function EssayReviewPanel({
                 <div className="ml-8">
                   <input
                     type="text"
+                    disabled={!canEditActiveLayer}
                     value={questionNotes[item.question_id] ?? ""}
                     onChange={(e) =>
                       setQuestionNotes((prev) => ({
@@ -226,100 +407,134 @@ export default function EssayReviewPanel({
                         [item.question_id]: e.target.value,
                       }))
                     }
-                    placeholder="Catatan singkat khusus butir ini (opsional)..."
-                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-primary"
+                    placeholder={`Catatan singkat ${activeLayer === "SPV" ? "SPV" : "Koordinator"} untuk butir ini (opsional)...`}
+                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-primary disabled:bg-slate-100 disabled:text-slate-500"
                   />
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Form Penilaian Kualitatif & Rekomendasi Essay */}
+          {/* Form Penilaian 2 Layer */}
           <form
             onSubmit={handleSaveReview}
             className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h5 className="text-xs font-extrabold uppercase tracking-wider text-primary-dark flex items-center gap-2">
-                <UserCheck size={16} className="text-primary" />
-                Penilaian & Rekomendasi Tes Essay
-              </h5>
-              {essayResult.reviewed_by_name && essayResult.reviewed_at && (
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Terakhir dinilai oleh{" "}
-                  <strong className="text-slate-700">{essayResult.reviewed_by_name}</strong>{" "}
-                  ({new Date(essayResult.reviewed_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })})
-                </span>
-              )}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="inline-flex p-1 bg-slate-200/70 rounded-xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveLayer("KOOR")}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeLayer === "KOOR"
+                      ? "bg-[#0173b6] text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <UserCheck size={14} />
+                  <span>Nilai Koordinator</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveLayer("SPV")}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeLayer === "SPV"
+                      ? "bg-[#0173b6] text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <ShieldCheck size={14} />
+                  <span>Nilai Supervisor (SPV)</span>
+                </button>
+              </div>
             </div>
 
-            {!canManageLowongan && (
-              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-start gap-2">
-                <Info size={15} className="text-primary shrink-0 mt-0.5" />
+            {!canEditActiveLayer && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+                <Info size={15} className="text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  Penilaian ini bersifat rekomendasi untuk tahapan tes essay. Keputusan akhir kelulusan pelamar tetap ditetapkan oleh HC.
+                  Anda sedang melihat tab <strong>{activeLayer === "SPV" ? "Supervisor" : "Koordinator"}</strong> dalam mode baca. Anda dapat mengisi penilaian pada tab sesuai peran Anda.
                 </span>
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setDecision("LOLOS")}
-                className={`p-3.5 rounded-xl border-2 text-left transition-all flex items-center gap-3 active:scale-[0.98] min-h-[44px] ${
-                  decision === "LOLOS"
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-emerald-300"
-                }`}
-              >
-                <CheckCircle2
-                  size={20}
-                  className={decision === "LOLOS" ? "text-emerald-600" : "text-slate-300"}
+            {/* Textbox Terpisah: Nilai (Angka) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  Nilai Angka (0–100) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="1"
+                  disabled={!canEditActiveLayer}
+                  value={scoreInput}
+                  onChange={(e) => setScoreInput(e.target.value)}
+                  placeholder="Contoh: 85"
+                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-base font-black font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-primary disabled:bg-slate-100 disabled:text-slate-500"
                 />
-                <div>
-                  <p className="text-xs font-extrabold uppercase tracking-wider">
-                    Lolos Tes Essay
-                  </p>
-                  <p className="text-[11px] opacity-80">
-                    Jawaban sesuai kompetensi unit
-                  </p>
-                </div>
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setDecision("TIDAK_LOLOS")}
-                className={`p-3.5 rounded-xl border-2 text-left transition-all flex items-center gap-3 active:scale-[0.98] min-h-[44px] ${
-                  decision === "TIDAK_LOLOS"
-                    ? "border-rose-500 bg-rose-50 text-rose-800 shadow-xs"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-rose-300"
-                }`}
-              >
-                <XCircle
-                  size={20}
-                  className={decision === "TIDAK_LOLOS" ? "text-rose-600" : "text-slate-300"}
-                />
-                <div>
-                  <p className="text-xs font-extrabold uppercase tracking-wider">
-                    Tidak Lolos Tes Essay
-                  </p>
-                  <p className="text-[11px] opacity-80">
-                    Belum memenuhi standar kompetensi unit
-                  </p>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                  Rekomendasi Hasil Essay *
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={!canEditActiveLayer}
+                    onClick={() => setDecision("LOLOS")}
+                    className={`p-3 rounded-xl border-2 text-left transition-all flex items-center gap-2.5 active:scale-[0.98] min-h-[48px] disabled:opacity-60 ${
+                      decision === "LOLOS"
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-emerald-300"
+                    }`}
+                  >
+                    <CheckCircle2
+                      size={18}
+                      className={decision === "LOLOS" ? "text-emerald-600" : "text-slate-300"}
+                    />
+                    <span className="text-xs font-extrabold uppercase tracking-wider">
+                      Lolos Essay
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canEditActiveLayer}
+                    onClick={() => setDecision("TIDAK_LOLOS")}
+                    className={`p-3 rounded-xl border-2 text-left transition-all flex items-center gap-2.5 active:scale-[0.98] min-h-[48px] disabled:opacity-60 ${
+                      decision === "TIDAK_LOLOS"
+                        ? "border-rose-500 bg-rose-50 text-rose-800 shadow-xs"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-rose-300"
+                    }`}
+                  >
+                    <XCircle
+                      size={18}
+                      className={decision === "TIDAK_LOLOS" ? "text-rose-600" : "text-slate-300"}
+                    />
+                    <span className="text-xs font-extrabold uppercase tracking-wider">
+                      Tidak Lolos
+                    </span>
+                  </button>
                 </div>
-              </button>
+              </div>
             </div>
 
+            {/* Textbox Terpisah: Catatan Hasil Penilaian */}
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                Catatan Kualitatif Penilai *
+                Catatan Hasil Penilaian Tes Essay ({activeLayer === "SPV" ? "Supervisor" : "Koordinator"}) *
               </label>
               <textarea
                 rows={3}
+                disabled={!canEditActiveLayer}
                 value={reviewNotes}
                 onChange={(e) => setReviewNotes(e.target.value)}
                 placeholder="Tuliskan ringkasan penilaian kompetensi, kelebihan, atau catatan pertimbangan untuk HC..."
-                className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-primary"
+                className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-primary disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
 
@@ -336,24 +551,27 @@ export default function EssayReviewPanel({
               </div>
             )}
 
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-all min-h-[44px]"
-              >
-                {isSaving ? (
-                  <Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <Save size={15} />
-                )}
-                Simpan Penilaian Essay
-              </button>
-            </div>
+            {canEditActiveLayer && (
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-all min-h-[44px]"
+                >
+                  {isSaving ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Save size={15} />
+                  )}
+                  <span>
+                    Simpan Penilaian {activeLayer === "SPV" ? "SPV" : "Koordinator"}
+                  </span>
+                </button>
+              </div>
+            )}
           </form>
         </>
       )}
     </div>
   );
 }
-

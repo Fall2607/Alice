@@ -7,6 +7,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import Link from "next/link";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import {
@@ -41,6 +42,7 @@ import {
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
 import Pagination from "@/app/components/admin/Pagination";
 import { showSuccessToast, showErrorToast } from "@/app/components/admin/Alert";
+import { getAuthHeaders } from "@/app/lib/adminFetch";
 import Swal from "sweetalert2";
 
 if (typeof window !== "undefined") {
@@ -64,6 +66,9 @@ interface EmployeeRequest {
   department?: string;
   level?: string;
   job_id?: string | number;
+  job_opening_id?: string | null;
+  job_opening_status?: string | null;
+  applicant_count?: number;
 }
 
 interface JobItem {
@@ -287,7 +292,10 @@ export default function RequestPegawaiPage() {
     setIsLoading(true);
     try {
       const [reqRes, jobsRes] = await Promise.all([
-        fetch(`${baseUrl}/employee-requests`, { cache: "no-store" }),
+        fetch(`${baseUrl}/employee-requests`, {
+          cache: "no-store",
+          headers: getAuthHeaders(),
+        }),
         fetch(`${baseUrl}/jobs`, { cache: "no-store" }),
       ]);
       if (reqRes.ok) {
@@ -1268,6 +1276,21 @@ export default function RequestPegawaiPage() {
                         >
                           <Eye size={16} />
                         </button>
+
+                        {/* Jika sudah disetujui & lowongan terbit, tampilkan pintasan langsung ke daftar pelamar */}
+                        {req.status === "Disetujui" && req.job_opening_id && (
+                          <Link
+                            href={`/admin/lowongan/${req.job_opening_id}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-[#0173b6] text-[#0173b6] hover:text-white border border-blue-200/80 text-[11px] font-bold transition-colors whitespace-nowrap"
+                            title="Lihat pelamar & nilai tes essay lowongan ini"
+                          >
+                            <Users size={13} />
+                            <span>Pelamar</span>
+                            <span className="font-mono tabular-nums">
+                              [{req.applicant_count ?? 0}]
+                            </span>
+                          </Link>
+                        )}
 
                         {/* Jika Menunggu Persetujuan, tampilkan tombol Setujui & Tolak */}
                         {req.status === "Menunggu Persetujuan" && (

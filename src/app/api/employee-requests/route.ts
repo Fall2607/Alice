@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/app/lib/db";
+import { verifyAdminRequest } from "@/app/lib/recruitmentAuth";
+
+export const dynamic = "force-dynamic";
 
 // Interface untuk menangani error dari PostgreSQL secara type-safe
 interface DatabaseError extends Error {
@@ -11,9 +14,10 @@ interface DatabaseError extends Error {
  * GET: Mengambil semua permintaan pegawai.
  * Relasi diubah dari NIP ke ID (UUID) karyawan.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const result = await pool.query(`
+    const user = await verifyAdminRequest(request);
+    const baseSelect = `
       SELECT
         er.id,
         er.request_date,
@@ -25,14 +29,31 @@ export async function GET() {
         j.nama_job AS position,
         k.nama_lengkap AS requester,
         d.nama_departemen AS department,
-        lj.nama_level AS level
+        lj.nama_level AS level,
+        jo.id AS job_opening_id,
+        jo.status AS job_opening_status,
+        COALESCE(app_cnt.cnt, 0)::int AS applicant_count
       FROM employee_requests er
       LEFT JOIN job j ON er.job_id = j.id
-      -- Menghubungkan menggunakan ID (UUID), bukan NIP
       LEFT JOIN karyawan k ON er.requester_id = k.id 
       LEFT JOIN jabatan kj ON k.jabatan_id = kj.id
       LEFT JOIN departemen d ON kj.departemen_id = d.id
       LEFT JOIN level_jabatan lj ON kj.level_jabatan_id = lj.id
+      LEFT JOIN LATERAL (
+        SELECT id, status
+        FROM public.job_openings
+        WHERE request_id = er.id
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) jo ON true
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS cnt
+        FROM public.application_status
+        WHERE job_opening_id = jo.id
+      ) app_cnt ON true
+    `;
+
+    const orderBy = `
       ORDER BY
         CASE er.status
           WHEN 'Menunggu Persetujuan' THEN 1
@@ -41,7 +62,54 @@ export async function GET() {
           ELSE 4
         END,
         er.request_date DESC;
-    `);
+    `;
+
+    // Jika bukan HC/Admin, batasi berdasarkan requester sendiri, bawahan (atasan melihat Koor),
+    // atasan langsung (Koor melihat request SPV), dan satu departemen/unit.
+    if (user && !user.isHcLowonganManager) {
+      if (!user.karyawanId) {
+        return NextResponse.json([]);
+      }
+
+      const selfRes = await pool.query<{
+        atasan_id: string | null;
+        departemen_id: string | null;
+      }>(
+        `SELECT k.atasan_id, j.departemen_id
+         FROM public.karyawan k
+         LEFT JOIN public.jabatan j ON k.jabatan_id = j.id
+         WHERE k.id = $1
+         LIMIT 1`,
+        [user.karyawanId]
+      );
+
+      const userAtasanId = selfRes.rows[0]?.atasan_id || null;
+      const userDepartemenId = selfRes.rows[0]?.departemen_id || null;
+
+      const scopedResult = await pool.query(
+        `WITH RECURSIVE subordinates AS (
+           SELECT id, 0 AS depth
+           FROM public.karyawan
+           WHERE atasan_id = $1::uuid
+           UNION ALL
+           SELECT k.id, s.depth + 1
+           FROM public.karyawan k
+           INNER JOIN subordinates s ON k.atasan_id = s.id
+           WHERE s.depth < 15
+         )
+         ${baseSelect}
+         WHERE er.requester_id = $1::uuid
+            OR er.requester_id IN (SELECT id FROM subordinates)
+            OR ($2::uuid IS NOT NULL AND er.requester_id = $2::uuid)
+            OR ($3::uuid IS NOT NULL AND kj.departemen_id = $3::uuid)
+         ${orderBy}`,
+        [user.karyawanId, userAtasanId, userDepartemenId]
+      );
+
+      return NextResponse.json(scopedResult.rows);
+    }
+
+    const result = await pool.query(`${baseSelect} ${orderBy}`);
     return NextResponse.json(result.rows);
   } catch (error: unknown) {
     console.error("API Error - Gagal mengambil request pegawai:", error);

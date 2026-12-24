@@ -118,6 +118,14 @@ interface ApplicantSummary {
   essay_submitted?: boolean;
   essay_review_decision?: string | null;
   essay_reviewed_by_name?: string | null;
+  essay_koor_score?: number | string | null;
+  essay_koor_decision?: string | null;
+  essay_koor_reviewed_by_name?: string | null;
+  essay_koor_reviewed_at?: string | null;
+  essay_spv_score?: number | string | null;
+  essay_spv_decision?: string | null;
+  essay_spv_reviewed_by_name?: string | null;
+  essay_spv_reviewed_at?: string | null;
   essay_required?: boolean;
 }
 
@@ -1312,36 +1320,79 @@ export default function DetailLowonganPage() {
                             })()}
                           </td>
 
-                          {/* Evaluasi Essay & PG */}
+                          {/* Evaluasi Essay (2 Layer: Koor & SPV) & PG */}
                           <td className="px-6 py-4">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {applicant.essay_review_decision === "LOLOS" ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
-                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
-                                  title="Klik untuk lihat atau ubah penilaian essay"
-                                >
-                                  <Check size={11} strokeWidth={3} /> Lolos Essay
-                                </button>
-                              ) : applicant.essay_review_decision === "TIDAK_LOLOS" ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
-                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
-                                  title="Klik untuk lihat atau ubah penilaian essay"
-                                >
-                                  <X size={11} strokeWidth={3} /> Tidak Lolos
-                                </button>
-                              ) : applicant.essay_submitted ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleViewAssessment(applicant.id, "essay")}
-                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
-                                  title="Klik untuk menilai jawaban essay kandidat"
-                                >
-                                  <Clock size={11} /> Perlu Review
-                                </button>
+                              {applicant.essay_submitted ||
+                              applicant.essay_koor_decision ||
+                              applicant.essay_spv_decision ? (
+                                <div className="inline-flex items-center gap-1">
+                                  {/* Ikon 1: Koordinator */}
+                                  {(() => {
+                                    const dec = applicant.essay_koor_decision;
+                                    const scoreText =
+                                      applicant.essay_koor_score !== null &&
+                                      applicant.essay_koor_score !== undefined
+                                        ? ` • Nilai: ${Math.round(Number(applicant.essay_koor_score))}`
+                                        : "";
+                                    const tip =
+                                      dec === "LOLOS"
+                                        ? `Koordinator: Lolos${scoreText}${applicant.essay_koor_reviewed_by_name ? ` (${applicant.essay_koor_reviewed_by_name})` : ""}`
+                                        : dec === "TIDAK_LOLOS"
+                                        ? `Koordinator: Tidak Lolos${scoreText}${applicant.essay_koor_reviewed_by_name ? ` (${applicant.essay_koor_reviewed_by_name})` : ""}`
+                                        : "Koordinator: Belum Menilai (Klik untuk menilai)";
+
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleViewAssessment(applicant.id, "essay")}
+                                        title={tip}
+                                        className={`inline-flex items-center justify-center min-w-[46px] px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                          dec === "LOLOS"
+                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                            : dec === "TIDAK_LOLOS"
+                                            ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                            : "bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200 hover:text-slate-600"
+                                        }`}
+                                      >
+                                        Koor
+                                      </button>
+                                    );
+                                  })()}
+
+                                  {/* Ikon 2: Supervisor (SPV) */}
+                                  {(() => {
+                                    const dec = applicant.essay_spv_decision;
+                                    const scoreText =
+                                      applicant.essay_spv_score !== null &&
+                                      applicant.essay_spv_score !== undefined
+                                        ? ` • Nilai: ${Math.round(Number(applicant.essay_spv_score))}`
+                                        : "";
+                                    const tip =
+                                      dec === "LOLOS"
+                                        ? `Supervisor (SPV): Lolos${scoreText}${applicant.essay_spv_reviewed_by_name ? ` (${applicant.essay_spv_reviewed_by_name})` : ""}`
+                                        : dec === "TIDAK_LOLOS"
+                                        ? `Supervisor (SPV): Tidak Lolos${scoreText}${applicant.essay_spv_reviewed_by_name ? ` (${applicant.essay_spv_reviewed_by_name})` : ""}`
+                                        : "Supervisor (SPV): Belum Menilai (Klik untuk menilai)";
+
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleViewAssessment(applicant.id, "essay")}
+                                        title={tip}
+                                        className={`inline-flex items-center justify-center min-w-[46px] px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                          dec === "LOLOS"
+                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                            : dec === "TIDAK_LOLOS"
+                                            ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                            : "bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200 hover:text-slate-600"
+                                        }`}
+                                      >
+                                        SPV
+                                      </button>
+                                    );
+                                  })()}
+                                </div>
                               ) : applicant.essay_required ? (
                                 <span className="text-[11px] font-medium text-slate-400">
                                   Menunggu Jawaban
@@ -1972,6 +2023,30 @@ export default function DetailLowonganPage() {
                               essay_submitted: true,
                               essay_review_decision: updated.review_decision ?? app.essay_review_decision ?? null,
                               essay_reviewed_by_name: updated.reviewed_by_name ?? app.essay_reviewed_by_name ?? null,
+                              essay_koor_score:
+                                updated.koor_score !== undefined ? updated.koor_score : app.essay_koor_score,
+                              essay_koor_decision:
+                                updated.koor_decision !== undefined ? updated.koor_decision : app.essay_koor_decision,
+                              essay_koor_reviewed_by_name:
+                                updated.koor_reviewed_by_name !== undefined
+                                  ? updated.koor_reviewed_by_name
+                                  : app.essay_koor_reviewed_by_name,
+                              essay_koor_reviewed_at:
+                                updated.koor_reviewed_at !== undefined
+                                  ? updated.koor_reviewed_at
+                                  : app.essay_koor_reviewed_at,
+                              essay_spv_score:
+                                updated.spv_score !== undefined ? updated.spv_score : app.essay_spv_score,
+                              essay_spv_decision:
+                                updated.spv_decision !== undefined ? updated.spv_decision : app.essay_spv_decision,
+                              essay_spv_reviewed_by_name:
+                                updated.spv_reviewed_by_name !== undefined
+                                  ? updated.spv_reviewed_by_name
+                                  : app.essay_spv_reviewed_by_name,
+                              essay_spv_reviewed_at:
+                                updated.spv_reviewed_at !== undefined
+                                  ? updated.spv_reviewed_at
+                                  : app.essay_spv_reviewed_at,
                             }
                           : app
                       )
