@@ -53,6 +53,10 @@ import {
   Copy,
   Trash2,
   ArrowRightLeft,
+  Video,
+  MapPin,
+  Link2,
+  MoreVertical,
 } from "lucide-react";
 
 import JobQrModal from "@/app/components/admin/JobQrModal";
@@ -61,9 +65,21 @@ import {
   PIPELINE_STATUS,
   getPipelineStageConfig,
   getPipelineStagesForJob,
+  isPracticalTestPosition,
   normalizePipelineStatus,
   type PipelineStatus,
 } from "@/app/lib/recruitmentPipeline";
+import {
+  INTERVIEW_MODE,
+  MCU_RESULT,
+  ONBOARDING_CATEGORY,
+  detectOnboardingCategory,
+  formatInterviewDateIndo,
+  formatInterviewTimeIndo,
+  type InterviewMode,
+  type McuResultType,
+  type OnboardingCategory,
+} from "@/app/lib/recruitmentEmails";
 
 import AssessmentSelector from "@/app/components/admin/AssessmentSelector";
 import EssayBundleSelector from "@/app/components/admin/EssayBundleSelector";
@@ -258,7 +274,6 @@ export default function DetailLowonganPage() {
 
   // Selection states
   const [selectedCandidates, setSelectedCandidates] = useState<string[]>([]);
-  const [invitingId, setInvitingId] = useState<string | null>(null);
   const [isBulkInviting, setIsBulkInviting] = useState(false);
 
   // Filter & Search states
@@ -266,18 +281,47 @@ export default function DetailLowonganPage() {
   const [activePipelineStage, setActivePipelineStage] = useState<"ALL" | PipelineStatus>("ALL");
   const [essayFilter, setEssayFilter] = useState<FormOption | null>(null);
 
-  // Move pipeline stage modal
+  // Move pipeline stage modal (also handles bulk Interview Awal blast)
   const [stageModal, setStageModal] = useState<{
     isOpen: boolean;
     applicant: ApplicantSummary | null;
+    bulkCandidateIds: string[];
     nextStatus: PipelineStatus;
     isSaving: boolean;
+    psikotestDate: string;
+    sendPsikotestEmail: boolean;
+    interviewMode: InterviewMode;
+    interviewDate: string;
+    interviewTime: string;
+    interviewLink: string;
+    sendInterviewEmail: boolean;
+    onboardingMcuResult: McuResultType;
+    onboardingCategory: OnboardingCategory;
+    onboardingCustomMessage: string;
   }>({
     isOpen: false,
     applicant: null,
+    bulkCandidateIds: [],
     nextStatus: PIPELINE_STATUS.VERIFIKASI_BERKAS,
     isSaving: false,
+    psikotestDate: "",
+    sendPsikotestEmail: true,
+    interviewMode: INTERVIEW_MODE.OFFLINE,
+    interviewDate: "",
+    interviewTime: "09:00",
+    interviewLink: "",
+    sendInterviewEmail: true,
+    onboardingMcuResult: MCU_RESULT.NORMAL,
+    onboardingCategory: ONBOARDING_CATEGORY.NON_MEDIS,
+    onboardingCustomMessage: "",
   });
+
+  // Row action dropdown menu state (fixed positioning to avoid overflow clipping)
+  const [openActionMenu, setOpenActionMenu] = useState<{
+    applicantId: string;
+    top: number;
+    right: number;
+  } | null>(null);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -439,28 +483,292 @@ export default function DetailLowonganPage() {
     setEssayFilter(null);
   };
 
+  const getApplicantInterviewReadiness = (applicant: ApplicantSummary) => {
+    const hasCompletedTest =
+      (applicant.assessment_session_status || "").toUpperCase() === "COMPLETED";
+    const needsEssay = Boolean(applicant.essay_required || applicant.essay_submitted);
+    const hasEssayReview = Boolean(
+      applicant.essay_koor_decision ||
+        applicant.essay_spv_decision ||
+        applicant.essay_review_decision
+    );
+    const isEssayReady = !needsEssay || hasEssayReview;
+    return {
+      hasCompletedTest,
+      needsEssay,
+      isEssayReady,
+      isFullyReady: hasCompletedTest && isEssayReady,
+    };
+  };
+
   const handleOpenStageModal = (applicant: ApplicantSummary) => {
+    const todayWib = new Date().toISOString().split("T")[0];
+    const currentStatus = normalizePipelineStatus(applicant.status);
+    const readiness = getApplicantInterviewReadiness(applicant);
+    const isPractical = isPracticalTestPosition(job?.title);
+
+    const suggestedStatus: PipelineStatus =
+      currentStatus === PIPELINE_STATUS.VERIFIKASI_BERKAS
+        ? PIPELINE_STATUS.PSIKOTEST
+        : currentStatus === PIPELINE_STATUS.PSIKOTEST && readiness.isFullyReady
+        ? PIPELINE_STATUS.INTERVIEW_AWAL
+        : currentStatus === PIPELINE_STATUS.INTERVIEW_AWAL
+        ? isPractical
+          ? PIPELINE_STATUS.TEST_PRAKTEK
+          : PIPELINE_STATUS.INTERVIEW_LANJUTAN
+        : currentStatus === PIPELINE_STATUS.TEST_PRAKTEK
+        ? PIPELINE_STATUS.INTERVIEW_LANJUTAN
+        : currentStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN
+        ? PIPELINE_STATUS.MCU
+        : currentStatus === PIPELINE_STATUS.MCU
+        ? PIPELINE_STATUS.ONBOARDING
+        : currentStatus;
+
+    const detectedOnboardingCat = detectOnboardingCategory(
+      job?.title,
+      job?.category
+    );
+
+    const defaultTime =
+      suggestedStatus === PIPELINE_STATUS.MCU
+        ? "14:00"
+        : suggestedStatus === PIPELINE_STATUS.ONBOARDING
+        ? detectedOnboardingCat === ONBOARDING_CATEGORY.DOKTER
+          ? "10:00"
+          : "09:00"
+        : suggestedStatus === PIPELINE_STATUS.TEST_PRAKTEK ||
+          suggestedStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN
+        ? "10:00"
+        : "09:00";
+
     setStageModal({
       isOpen: true,
       applicant,
-      nextStatus: normalizePipelineStatus(applicant.status),
+      bulkCandidateIds: [],
+      nextStatus: suggestedStatus,
       isSaving: false,
+      psikotestDate: todayWib,
+      sendPsikotestEmail: true,
+      interviewMode: INTERVIEW_MODE.OFFLINE,
+      interviewDate: todayWib,
+      interviewTime: defaultTime,
+      interviewLink: "",
+      sendInterviewEmail: true,
+      onboardingMcuResult: MCU_RESULT.NORMAL,
+      onboardingCategory: detectedOnboardingCat,
+      onboardingCustomMessage: "",
+    });
+  };
+
+  const handleOpenBulkInterviewModal = (candidateIds: string[]) => {
+    const todayWib = new Date().toISOString().split("T")[0];
+    setStageModal({
+      isOpen: true,
+      applicant: null,
+      bulkCandidateIds: candidateIds,
+      nextStatus: PIPELINE_STATUS.INTERVIEW_AWAL,
+      isSaving: false,
+      psikotestDate: todayWib,
+      sendPsikotestEmail: false,
+      interviewMode: INTERVIEW_MODE.OFFLINE,
+      interviewDate: todayWib,
+      interviewTime: "09:00",
+      interviewLink: "",
+      sendInterviewEmail: true,
+      onboardingMcuResult: MCU_RESULT.NORMAL,
+      onboardingCategory: detectOnboardingCategory(job?.title, job?.category),
+      onboardingCustomMessage: "",
     });
   };
 
   const handleSaveStageChange = async () => {
+    const isBulkInterview = stageModal.bulkCandidateIds.length > 0;
     const target = stageModal.applicant;
-    if (!target) return;
+    if (!isBulkInterview && !target) return;
+
+    const isMovingToPsikotest =
+      !isBulkInterview &&
+      stageModal.nextStatus === PIPELINE_STATUS.PSIKOTEST &&
+      Boolean(target) &&
+      normalizePipelineStatus(target!.status) === PIPELINE_STATUS.VERIFIKASI_BERKAS &&
+      stageModal.sendPsikotestEmail;
+
+    const isMovingToInterviewAwal =
+      stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_AWAL;
+    const isMovingToTestPraktek =
+      stageModal.nextStatus === PIPELINE_STATUS.TEST_PRAKTEK;
+    const isMovingToInterviewLanjutan =
+      stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN;
+    const isMovingToMcu = stageModal.nextStatus === PIPELINE_STATUS.MCU;
+    const isMovingToOnboarding =
+      !isBulkInterview && stageModal.nextStatus === PIPELINE_STATUS.ONBOARDING;
+    const isInvitationStage =
+      isMovingToInterviewAwal ||
+      isMovingToTestPraktek ||
+      isMovingToInterviewLanjutan ||
+      isMovingToMcu;
+    const needsOnlineLink =
+      (isMovingToInterviewAwal || isMovingToInterviewLanjutan) &&
+      stageModal.interviewMode === INTERVIEW_MODE.ONLINE;
+
+    if (isMovingToPsikotest && !stageModal.psikotestDate) {
+      showErrorToast("Tanggal ujian psikotest wajib diisi.");
+      return;
+    }
+
+    if (isMovingToOnboarding && stageModal.sendInterviewEmail) {
+      if (stageModal.onboardingMcuResult === MCU_RESULT.TIDAK_NORMAL) {
+        if (!stageModal.onboardingCustomMessage.trim()) {
+          showErrorToast("Pesan untuk hasil MCU tidak normal wajib diisi.");
+          return;
+        }
+      } else {
+        if (!stageModal.interviewDate) {
+          showErrorToast("Tanggal onboarding wajib diisi.");
+          return;
+        }
+        if (!stageModal.interviewTime) {
+          showErrorToast("Jam kedatangan onboarding wajib diisi.");
+          return;
+        }
+      }
+    }
+
+    if (isInvitationStage && stageModal.sendInterviewEmail) {
+      if (!stageModal.interviewDate) {
+        showErrorToast("Tanggal jadwal wajib diisi.");
+        return;
+      }
+      if (!stageModal.interviewTime) {
+        showErrorToast("Jam mulai wajib diisi.");
+        return;
+      }
+      if (needsOnlineLink) {
+        const trimmedLink = stageModal.interviewLink.trim();
+        if (!trimmedLink) {
+          showErrorToast("Link Google Meet wajib diisi (disimpan untuk dikirim otomatis setelah kandidat klik Ya).");
+          return;
+        }
+        try {
+          const parsedUrl = new URL(trimmedLink);
+          if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+            throw new Error("Invalid protocol");
+          }
+        } catch {
+          showErrorToast("Format link interview online harus berupa URL valid (https://...).");
+          return;
+        }
+      }
+    }
 
     setStageModal((prev) => ({ ...prev, isSaving: true }));
     try {
+      // Skenario 1: Blast Interview Awal massal
+      if (isBulkInterview) {
+        const interviewPayload = {
+          mode: stageModal.interviewMode,
+          date: stageModal.interviewDate,
+          time: stageModal.interviewTime,
+          link:
+            stageModal.interviewMode === INTERVIEW_MODE.ONLINE
+              ? stageModal.interviewLink.trim()
+              : "",
+          send_email: stageModal.sendInterviewEmail,
+        };
+
+        let successCount = 0;
+        let emailCount = 0;
+        const updatedIds = new Set<string>();
+
+        for (const candidateId of stageModal.bulkCandidateIds) {
+          const res = await fetch(`/api/apply/${candidateId}`, {
+            method: "PATCH",
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+              status: PIPELINE_STATUS.INTERVIEW_AWAL,
+              job_opening_id: slug,
+              interview_awal: interviewPayload,
+            }),
+          });
+          if (res.ok) {
+            const resData = await res.json();
+            successCount++;
+            updatedIds.add(candidateId);
+            if (resData.emailSent) emailCount++;
+          }
+        }
+
+        setApplicants((prev) =>
+          prev.map((a) =>
+            updatedIds.has(a.id)
+              ? { ...a, status: PIPELINE_STATUS.INTERVIEW_AWAL }
+              : a
+          )
+        );
+        setSelectedCandidates([]);
+        const modeLabel =
+          stageModal.interviewMode === INTERVIEW_MODE.ONLINE ? "Online" : "Offline";
+        if (stageModal.sendInterviewEmail) {
+          showSuccessToast(
+            `Berhasil memindahkan ${successCount}/${stageModal.bulkCandidateIds.length} pelamar ke Interview Awal (${modeLabel}) & mengirim ${emailCount} email undangan.`
+          );
+        } else {
+          showSuccessToast(
+            `Berhasil memindahkan ${successCount}/${stageModal.bulkCandidateIds.length} pelamar ke Interview Awal.`
+          );
+        }
+        setStageModal((prev) => ({
+          ...prev,
+          isOpen: false,
+          isSaving: false,
+          bulkCandidateIds: [],
+        }));
+        return;
+      }
+
+      if (!target) return;
+
+      // Skenario 2: Verifikasi Berkas -> Test Psikotest dengan kirim email undangan
+      if (isMovingToPsikotest) {
+        const invited = await processInvite(target, stageModal.psikotestDate, false);
+        setStageModal((prev) => ({ ...prev, isSaving: false, isOpen: !invited }));
+        return;
+      }
+
+      // Skenario 3: Update status satuan (termasuk Interview Awal, Test Praktek, Interview Lanjutan)
+      const payload: Record<string, unknown> = {
+        status: stageModal.nextStatus,
+        job_opening_id: slug,
+      };
+
+      if (isInvitationStage) {
+        payload.stage_invitation = {
+          mode:
+            isMovingToTestPraktek || isMovingToMcu
+              ? INTERVIEW_MODE.OFFLINE
+              : stageModal.interviewMode,
+          date: stageModal.interviewDate,
+          time: stageModal.interviewTime,
+          link: needsOnlineLink ? stageModal.interviewLink.trim() : "",
+          send_email: stageModal.sendInterviewEmail,
+        };
+      }
+
+      if (isMovingToOnboarding) {
+        payload.onboarding_invitation = {
+          mcu_result: stageModal.onboardingMcuResult,
+          category: stageModal.onboardingCategory,
+          date: stageModal.interviewDate,
+          time: stageModal.interviewTime,
+          custom_message: stageModal.onboardingCustomMessage.trim(),
+          send_email: stageModal.sendInterviewEmail,
+        };
+      }
+
       const response = await fetch(`/api/apply/${target.id}`, {
         method: "PATCH",
         headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          status: stageModal.nextStatus,
-          job_opening_id: slug,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -473,7 +781,20 @@ export default function DetailLowonganPage() {
           a.id === target.id ? { ...a, status: stageModal.nextStatus } : a
         )
       );
-      showSuccessToast(`Status ${target.nama} dipindahkan ke ${stageCfg.label}.`);
+      if (isMovingToOnboarding && data.emailSent) {
+        showSuccessToast(
+          stageModal.onboardingMcuResult === MCU_RESULT.TIDAK_NORMAL
+            ? `Status ${target.nama} dipindahkan ke Onboarding & pesan MCU tidak normal terkirim.`
+            : `Status ${target.nama} dipindahkan ke Onboarding & email pemanggilan terkirim.`
+        );
+      } else if (isInvitationStage && data.emailSent) {
+        const modeLabel = needsOnlineLink ? "Online" : "Offline";
+        showSuccessToast(
+          `Status ${target.nama} dipindahkan ke ${stageCfg.label} (${modeLabel}) & email konfirmasi terkirim.`
+        );
+      } else {
+        showSuccessToast(`Status ${target.nama} dipindahkan ke ${stageCfg.label}.`);
+      }
       setStageModal((prev) => ({ ...prev, isOpen: false, isSaving: false }));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gagal memproses perubahan status.";
@@ -535,23 +856,61 @@ export default function DetailLowonganPage() {
     { dependencies: [activeTab], scope: containerRef, revertOnUpdate: true }
   );
 
-  // --- SELECTION BULK ---
-  const processableCandidates = useMemo(() => {
-    return applicants.filter(
+  // --- SELECTION BULK (Seragam: Verifikasi Berkas -> Psikotest & Psikotest Selesai -> Interview Awal) ---
+  const isBlastPsikotestEligible = (applicant: ApplicantSummary) =>
+    normalizePipelineStatus(applicant.status) === PIPELINE_STATUS.VERIFIKASI_BERKAS;
+
+  const isBlastInterviewEligible = (applicant: ApplicantSummary) =>
+    normalizePipelineStatus(applicant.status) === PIPELINE_STATUS.PSIKOTEST &&
+    getApplicantInterviewReadiness(applicant).isFullyReady;
+
+  const selectableCandidates = useMemo(() => {
+    return filteredApplicants.filter(
       (a) =>
-        !a.status ||
-        ["SUBMITTED", "APPLIED", "PENDING"].includes(a.status.toUpperCase())
+        normalizePipelineStatus(a.status) === PIPELINE_STATUS.VERIFIKASI_BERKAS ||
+        (normalizePipelineStatus(a.status) === PIPELINE_STATUS.PSIKOTEST &&
+          (a.assessment_session_status || "").toUpperCase() === "COMPLETED" &&
+          (!(a.essay_required || a.essay_submitted) ||
+            Boolean(a.essay_koor_decision || a.essay_spv_decision || a.essay_review_decision)))
     );
-  }, [applicants]);
+  }, [filteredApplicants]);
+
+  const selectedBlastKind = useMemo<"NONE" | "PSIKOTEST" | "INTERVIEW_AWAL" | "MIXED">(() => {
+    if (selectedCandidates.length === 0) return "NONE";
+    const selectedSet = new Set(selectedCandidates);
+    const chosen = applicants.filter((a) => selectedSet.has(a.id));
+    if (chosen.length === 0) return "NONE";
+
+    const allPsikotest = chosen.every(
+      (a) => normalizePipelineStatus(a.status) === PIPELINE_STATUS.VERIFIKASI_BERKAS
+    );
+    if (allPsikotest) return "PSIKOTEST";
+
+    const allInterview = chosen.every(
+      (a) =>
+        normalizePipelineStatus(a.status) === PIPELINE_STATUS.PSIKOTEST &&
+        (a.assessment_session_status || "").toUpperCase() === "COMPLETED" &&
+        (!(a.essay_required || a.essay_submitted) ||
+          Boolean(a.essay_koor_decision || a.essay_spv_decision || a.essay_review_decision))
+    );
+    if (allInterview) return "INTERVIEW_AWAL";
+
+    return "MIXED";
+  }, [selectedCandidates, applicants]);
 
   const toggleSelectAll = () => {
-    if (
-      selectedCandidates.length === processableCandidates.length &&
-      processableCandidates.length > 0
-    ) {
+    const targetList =
+      activePipelineStage === PIPELINE_STATUS.PSIKOTEST
+        ? selectableCandidates.filter(isBlastInterviewEligible)
+        : activePipelineStage === PIPELINE_STATUS.VERIFIKASI_BERKAS
+        ? selectableCandidates.filter(isBlastPsikotestEligible)
+        : selectableCandidates;
+
+    const targetIds = targetList.map((a) => a.id);
+    if (targetIds.length > 0 && targetIds.every((id) => selectedCandidates.includes(id))) {
       setSelectedCandidates([]);
     } else {
-      setSelectedCandidates(processableCandidates.map((a) => a.id));
+      setSelectedCandidates(targetIds);
     }
   };
 
@@ -565,7 +924,6 @@ export default function DetailLowonganPage() {
 
   // --- PROCESS INVITE TES ---
   const processInvite = async (applicant: ApplicantSummary, scheduledDate: string, quiet = false) => {
-    setInvitingId(applicant.id);
     try {
       const response = await fetch(`/api/assessment/invite`, {
         method: "POST",
@@ -597,8 +955,6 @@ export default function DetailLowonganPage() {
       const msg = err instanceof Error ? err.message : "Terjadi kesalahan";
       if (!quiet) showErrorToast(msg);
       return false;
-    } finally {
-      setInvitingId(null);
     }
   };
 
@@ -1243,14 +1599,24 @@ export default function DetailLowonganPage() {
                 />
               </div>
 
-              {/* Tombol Aksi Massal */}
+              {/* Tombol Aksi Massal (Blast Psikotest / Blast Interview Awal) */}
               {canManageLowongan && (
                 <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => {
                       if (selectedCandidates.length === 0) {
-                        showErrorToast("Centang minimal 1 kandidat untuk kirim undangan massal");
+                        showErrorToast("Centang minimal 1 kandidat untuk blast undangan.");
+                        return;
+                      }
+                      if (selectedBlastKind === "MIXED") {
+                        showErrorToast(
+                          "Pilih kandidat dari tahap yang sama (semua Verifikasi Berkas atau semua Selesai Test)."
+                        );
+                        return;
+                      }
+                      if (selectedBlastKind === "INTERVIEW_AWAL") {
+                        handleOpenBulkInterviewModal(selectedCandidates);
                         return;
                       }
                       setInviteModal({
@@ -1260,14 +1626,30 @@ export default function DetailLowonganPage() {
                       });
                     }}
                     disabled={selectedCandidates.length === 0 || isBulkInviting}
-                    className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-2 px-3 rounded-xl shadow-xs transition-all text-xs uppercase tracking-wider min-h-[38px] cursor-pointer"
+                    className={`w-full inline-flex items-center justify-center gap-2 disabled:opacity-50 text-white font-bold py-2 px-3 rounded-xl shadow-xs transition-all text-xs uppercase tracking-wider min-h-[38px] cursor-pointer ${
+                      selectedBlastKind === "INTERVIEW_AWAL"
+                        ? "bg-[#0173b6] hover:bg-[#05445e]"
+                        : selectedBlastKind === "MIXED"
+                        ? "bg-amber-500 hover:bg-amber-600"
+                        : "bg-emerald-600 hover:bg-emerald-700"
+                    }`}
                   >
                     {isBulkInviting ? (
                       <Loader2 size={14} className="animate-spin" />
+                    ) : selectedBlastKind === "INTERVIEW_AWAL" ? (
+                      <Video size={14} />
                     ) : (
                       <Send size={14} />
                     )}
-                    <span>Undang Massal ({selectedCandidates.length})</span>
+                    <span>
+                      {selectedBlastKind === "INTERVIEW_AWAL"
+                        ? `Blast Interview (${selectedCandidates.length})`
+                        : selectedBlastKind === "PSIKOTEST"
+                        ? `Blast Psikotest (${selectedCandidates.length})`
+                        : selectedBlastKind === "MIXED"
+                        ? `Campuran Tahap (${selectedCandidates.length})`
+                        : "Blast Undangan (0)"}
+                    </span>
                   </button>
                 </div>
               )}
@@ -1295,10 +1677,11 @@ export default function DetailLowonganPage() {
                         <button
                           type="button"
                           onClick={toggleSelectAll}
-                          className="text-white/80 hover:text-white transition-colors"
-                          title="Pilih Semua yang Belum Tes"
+                          className="text-white/80 hover:text-white transition-colors cursor-pointer"
+                          title="Pilih semua kandidat yang siap di-blast pada tampilan ini"
                         >
-                          {applicants.length > 0 && selectedCandidates.length === processableCandidates.length && processableCandidates.length > 0 ? (
+                          {selectableCandidates.length > 0 &&
+                          selectableCandidates.every((a) => selectedCandidates.includes(a.id)) ? (
                             <CheckSquare size={16} />
                           ) : (
                             <Square size={16} />
@@ -1318,9 +1701,9 @@ export default function DetailLowonganPage() {
                 <tbody className="divide-y divide-slate-100">
                   {currentApplicants.length > 0 ? (
                     currentApplicants.map((applicant) => {
-                      const isProcessable =
-                        !applicant.status ||
-                        ["SUBMITTED", "APPLIED", "PENDING"].includes(applicant.status.toUpperCase());
+                      const canSelectForBlast =
+                        isBlastPsikotestEligible(applicant) ||
+                        isBlastInterviewEligible(applicant);
                       const isSelected = selectedCandidates.includes(applicant.id);
 
                       return (
@@ -1333,11 +1716,16 @@ export default function DetailLowonganPage() {
                           {/* Checkbox */}
                           {canManageLowongan && (
                             <td className="px-4 py-4 text-center">
-                              {isProcessable ? (
+                              {canSelectForBlast ? (
                                 <button
                                   type="button"
                                   onClick={() => toggleSelect(applicant.id)}
                                   className="text-slate-400 hover:text-primary transition-colors cursor-pointer"
+                                  title={
+                                    isBlastInterviewEligible(applicant)
+                                      ? "Pilih untuk Blast Undangan Interview Awal"
+                                      : "Pilih untuk Blast Undangan Psikotest"
+                                  }
                                 >
                                   {isSelected ? (
                                     <CheckSquare size={16} className="text-primary" />
@@ -1574,95 +1962,82 @@ export default function DetailLowonganPage() {
                             )}
                           </td>
 
-                          {/* Aksi Cepat */}
+                          {/* Aksi Cepat Seragam (Maks. 3 ikon netral: Lihat, Ubah Tahap, Titik Tiga) */}
                           <td className="px-6 py-4 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              {/* Lihat Profil Lengkap */}
-                              <button
-                                onClick={() => handleViewCandidate(applicant.id)}
-                                className="p-1.5 rounded-lg text-slate-600 hover:text-primary hover:bg-slate-100 transition-colors cursor-pointer"
-                                title="Lihat Profil & Dokumen Lamaran"
-                              >
-                                <Eye size={16} />
-                              </button>
-
-                              {/* Aksi Khusus HC (Kirim Undangan / Tolak) */}
-                              {canManageLowongan && isProcessable && (
-                                <>
-                                  <button
-                                    onClick={() => {
-                                      setInviteModal({
-                                        isOpen: true,
-                                        type: "single",
-                                        candidateId: applicant.id,
-                                        scheduledDate: new Date().toISOString().split("T")[0],
-                                      });
-                                    }}
-                                    disabled={invitingId === applicant.id}
-                                    className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                                    title="Loloskan Berkas & Kirim Undangan Tes"
-                                  >
-                                    {invitingId === applicant.id ? (
-                                      <Loader2 size={16} className="animate-spin" />
-                                    ) : (
-                                      <Send size={16} />
-                                    )}
-                                  </button>
-                                  <button
-                                    onClick={() => handleRejectCandidate(applicant.id)}
-                                    className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                    title="Tolak Kandidat (Gagal Berkas)"
-                                  >
-                                    <XCircle size={16} />
-                                  </button>
-                                </>
-                              )}
-
-                              {/* Tombol Ubah Tahap / Status Pipeline (Khusus HC) */}
-                              {canManageLowongan && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenStageModal(applicant)}
-                                  className="p-1.5 rounded-lg text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
-                                  title="Pindahkan Tahap / Ubah Status Pelamar"
-                                >
-                                  <ArrowRightLeft size={16} />
-                                </button>
-                              )}
-
-                              {/* Tombol Setting Ulang Validasi Magic Link (Khusus HC bila belum COMPLETED) */}
-                              {canManageLowongan &&
-                                Boolean(applicant.assessment_session_status) &&
-                                (applicant.assessment_session_status || "").toUpperCase() !== "COMPLETED" &&
-                                !["ACCEPTED", "REJECTED", "COMPLETED"].includes(
-                                  (applicant.status || "").toUpperCase()
-                                ) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenResetLinkModal(applicant)}
-                                    className="p-1.5 rounded-lg text-amber-600 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
-                                    title="Setting Ulang Validasi Magic Link / Jadwal Ujian"
-                                  >
-                                    <CalendarClock size={16} />
-                                  </button>
-                                )}
-
-                              {/* Tombol Laporan Psikometri / Essay jika sudah ada */}
-                              {(applicant.status?.toUpperCase() === "ASSESSMENT" ||
+                            {(() => {
+                              const hasAssessmentReport =
+                                applicant.status?.toUpperCase() === "ASSESSMENT" ||
                                 applicant.status?.toUpperCase() === "COMPLETED" ||
                                 applicant.status?.toUpperCase() === "ACCEPTED" ||
                                 applicant.status?.toUpperCase() === "REJECTED" ||
                                 applicant.essay_submitted ||
-                                Boolean(applicant.assessment_session_status)) && (
-                                <button
-                                  onClick={() => handleViewAssessment(applicant.id, "all")}
-                                  className="p-1.5 rounded-lg text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-                                  title="Lihat Laporan Psikometri, PG & Evaluasi Essay"
-                                >
-                                  <ClipboardList size={16} />
-                                </button>
-                              )}
-                            </div>
+                                Boolean(applicant.assessment_session_status);
+                              const canResetLink =
+                                canManageLowongan &&
+                                Boolean(applicant.assessment_session_status) &&
+                                (applicant.assessment_session_status || "").toUpperCase() !==
+                                  "COMPLETED" &&
+                                !["ACCEPTED", "REJECTED", "COMPLETED"].includes(
+                                  (applicant.status || "").toUpperCase()
+                                );
+                              const normalizedStage = normalizePipelineStatus(applicant.status);
+                              const canReject =
+                                canManageLowongan &&
+                                normalizedStage !== PIPELINE_STATUS.DITOLAK &&
+                                normalizedStage !== PIPELINE_STATUS.ONBOARDING &&
+                                normalizedStage !== PIPELINE_STATUS.TIDAK_MELANJUTKAN;
+                              const hasOverflowActions =
+                                hasAssessmentReport || canResetLink || canReject;
+
+                              return (
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleViewCandidate(applicant.id)}
+                                    className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                    title="Lihat Profil & Dokumen Lamaran"
+                                  >
+                                    <Eye size={16} />
+                                  </button>
+
+                                  {canManageLowongan && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenStageModal(applicant)}
+                                      className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                      title="Ubah Tahap / Pindahkan Sesi Pelamar"
+                                    >
+                                      <ArrowRightLeft size={16} />
+                                    </button>
+                                  )}
+
+                                  {hasOverflowActions && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        if (openActionMenu?.applicantId === applicant.id) {
+                                          setOpenActionMenu(null);
+                                          return;
+                                        }
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        const spaceBelow = window.innerHeight - rect.bottom;
+                                        const top =
+                                          spaceBelow < 180 ? rect.top - 8 : rect.bottom + 6;
+                                        setOpenActionMenu({
+                                          applicantId: applicant.id,
+                                          top: spaceBelow < 180 ? Math.max(12, top - 140) : top,
+                                          right: window.innerWidth - rect.right,
+                                        });
+                                      }}
+                                      className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                      title="Aksi lainnya"
+                                    >
+                                      <MoreVertical size={16} />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                         </tr>
                       );
@@ -2520,91 +2895,726 @@ export default function DetailLowonganPage() {
         isOpen={stageModal.isOpen}
         onClose={() =>
           !stageModal.isSaving &&
-          setStageModal((prev) => ({ ...prev, isOpen: false }))
+          setStageModal((prev) => ({ ...prev, isOpen: false, bulkCandidateIds: [] }))
         }
-        title="Ubah Tahap Seleksi Pelamar"
-        subtitle="Pindahkan pelamar ke tahapan rekrutmen berikutnya atau tandai hasil akhir"
-        size="md"
+        title={
+          stageModal.bulkCandidateIds.length > 0
+            ? `Blast Undangan Interview Awal (${stageModal.bulkCandidateIds.length} Pelamar)`
+            : "Ubah Tahap Seleksi Pelamar"
+        }
+        subtitle={
+          stageModal.bulkCandidateIds.length > 0
+            ? "Pilih metode wawancara, jadwal, dan tautan Google Meet untuk dikirim ke seluruh pelamar terpilih"
+            : "Pindahkan pelamar ke tahapan rekrutmen berikutnya atau tandai hasil akhir"
+        }
+        size={
+          stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_AWAL ||
+          stageModal.nextStatus === PIPELINE_STATUS.TEST_PRAKTEK ||
+          stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN ||
+          stageModal.nextStatus === PIPELINE_STATUS.MCU ||
+          stageModal.nextStatus === PIPELINE_STATUS.ONBOARDING
+            ? "lg"
+            : "md"
+        }
       >
-        {stageModal.applicant && (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 truncate">
-                  {stageModal.applicant.nama}
-                </p>
-                <p className="text-xs text-slate-500 truncate">
-                  {stageModal.applicant.email}
-                </p>
-              </div>
-              <span
-                className={`inline-flex items-center px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0 ${
-                  getPipelineStageConfig(stageModal.applicant.status).badgeClass
-                }`}
-              >
-                {getPipelineStageConfig(stageModal.applicant.status).label}
-              </span>
-            </div>
+        {(stageModal.applicant || stageModal.bulkCandidateIds.length > 0) && (() => {
+          const isBulk = stageModal.bulkCandidateIds.length > 0;
+          const singleApplicant = stageModal.applicant;
+          const isInterviewAwal =
+            stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_AWAL;
+          const isTestPraktek =
+            stageModal.nextStatus === PIPELINE_STATUS.TEST_PRAKTEK;
+          const isInterviewLanjutan =
+            stageModal.nextStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN;
+          const isMcu = stageModal.nextStatus === PIPELINE_STATUS.MCU;
+          const isOnboarding =
+            !isBulk && stageModal.nextStatus === PIPELINE_STATUS.ONBOARDING;
+          const isOfflineOnlyStage = isTestPraktek || isMcu;
+          const isInvitationStage =
+            isInterviewAwal || isTestPraktek || isInterviewLanjutan || isMcu;
+          const isPracticalRole = isPracticalTestPosition(job?.title);
+          const isVerifikasiToPsikotest =
+            !isBulk &&
+            Boolean(singleApplicant) &&
+            normalizePipelineStatus(singleApplicant!.status) ===
+              PIPELINE_STATUS.VERIFIKASI_BERKAS &&
+            stageModal.nextStatus === PIPELINE_STATUS.PSIKOTEST;
+          const readiness = singleApplicant
+            ? getApplicantInterviewReadiness(singleApplicant)
+            : { hasCompletedTest: true, needsEssay: false, isEssayReady: true, isFullyReady: true };
+          const isOnline =
+            !isOfflineOnlyStage && stageModal.interviewMode === INTERVIEW_MODE.ONLINE;
 
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Pilih Tahap / Status Baru
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {availableStages.map((stage) => {
-                  const isSelected = stageModal.nextStatus === stage.value;
-                  return (
-                    <button
-                      key={stage.value}
-                      type="button"
-                      onClick={() =>
-                        setStageModal((prev) => ({
-                          ...prev,
-                          nextStatus: stage.value,
-                        }))
-                      }
-                      className={`px-3.5 py-2.5 min-h-[42px] rounded-xl border text-left text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
-                        isSelected
-                          ? stage.activeButtonClass
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span>{stage.label}</span>
-                      {isSelected && <Check size={14} strokeWidth={3} />}
-                    </button>
-                  );
-                })}
+          return (
+            <div className="space-y-4">
+              {!isBulk && singleApplicant ? (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {singleApplicant.nama}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {singleApplicant.email}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0 ${
+                      getPipelineStageConfig(singleApplicant.status).badgeClass
+                    }`}
+                  >
+                    {getPipelineStageConfig(singleApplicant.status).label}
+                  </span>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-sky-50/60 border border-sky-200/80 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {stageModal.bulkCandidateIds.length} Pelamar Terpilih
+                    </p>
+                    <p className="text-xs text-slate-600 truncate">
+                      {applicants
+                        .filter((a) => stageModal.bulkCandidateIds.includes(a.id))
+                        .map((a) => a.nama)
+                        .join(", ")}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0 bg-sky-100 text-sky-800 border border-sky-200">
+                    Interview Awal
+                  </span>
+                </div>
+              )}
+
+              {!isBulk && (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Pilih Tahap / Status Baru
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {availableStages.map((stage) => {
+                      const isSelected = stageModal.nextStatus === stage.value;
+                      return (
+                        <button
+                          key={stage.value}
+                          type="button"
+                          onClick={() =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              nextStatus: stage.value,
+                            }))
+                          }
+                          className={`px-3.5 py-2.5 min-h-[42px] rounded-xl border text-left text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
+                            isSelected
+                              ? stage.activeButtonClass
+                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span>{stage.label}</span>
+                          {isSelected && <Check size={14} strokeWidth={3} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {isVerifikasiToPsikotest && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Send size={15} className="text-emerald-700" />
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                        Undangan Email Test Psikotest
+                      </h4>
+                    </div>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                      <input
+                        type="checkbox"
+                        checked={stageModal.sendPsikotestEmail}
+                        onChange={(e) =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            sendPsikotestEmail: e.target.checked,
+                          }))
+                        }
+                        className="checkbox checkbox-xs checkbox-success rounded"
+                      />
+                      <span>Kirim link tes ke email</span>
+                    </label>
+                  </div>
+
+                  {stageModal.sendPsikotestEmail && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Tanggal Aktif Ujian (Batas 23.59 WIB)
+                      </label>
+                      <div className="relative">
+                        <Calendar
+                          size={15}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="date"
+                          value={stageModal.psikotestDate}
+                          onChange={(e) =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              psikotestDate: e.target.value,
+                            }))
+                          }
+                          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isInvitationStage && (
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/40 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Mail size={15} className="text-[#0173b6]" />
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#05445e]">
+                        {isMcu
+                          ? `Pemanggilan MCU (${isPracticalRole ? "Perawat/Bidan" : "Non-Perawat"})`
+                          : isTestPraktek
+                          ? "Undangan Email Test Praktik"
+                          : isInterviewLanjutan
+                          ? `Konfirmasi Interview Lanjutan (${isPracticalRole ? "Perawat/Bidan" : "Non-Perawat"})`
+                          : "Undangan Email Interview Awal"}
+                      </h4>
+                    </div>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                      <input
+                        type="checkbox"
+                        checked={stageModal.sendInterviewEmail}
+                        onChange={(e) =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            sendInterviewEmail: e.target.checked,
+                          }))
+                        }
+                        className="checkbox checkbox-xs checkbox-info rounded"
+                      />
+                      <span>Kirim email konfirmasi</span>
+                    </label>
+                  </div>
+
+                  {!isBulk && isInterviewAwal && !readiness.isFullyReady && (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-800">
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                      <p className="leading-relaxed">
+                        {!readiness.hasCompletedTest && !readiness.isEssayReady
+                          ? "Pelamar belum menyelesaikan seluruh tes dan evaluasi essay belum dinilai."
+                          : !readiness.hasCompletedTest
+                          ? "Pelamar belum berstatus selesai pada sesi tes psikotest."
+                          : "Pelamar memiliki tes essay yang belum dinilai oleh Koor/SPV."}
+                      </p>
+                    </div>
+                  )}
+
+                  {!isOfflineOnlyStage && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Metode Pelaksanaan
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              interviewMode: INTERVIEW_MODE.OFFLINE,
+                            }))
+                          }
+                          className={`min-h-[46px] px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                            !isOnline
+                              ? "bg-[#0173b6] text-white border-[#0173b6] shadow-xs"
+                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <MapPin size={15} />
+                          <span>Offline (RSU Avisena)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              interviewMode: INTERVIEW_MODE.ONLINE,
+                            }))
+                          }
+                          className={`min-h-[46px] px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                            isOnline
+                              ? "bg-[#0173b6] text-white border-[#0173b6] shadow-xs"
+                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Video size={15} />
+                          <span>Online (Google Meet)</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Hari / Tanggal
+                      </label>
+                      <div className="relative">
+                        <Calendar
+                          size={15}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="date"
+                          value={stageModal.interviewDate}
+                          onChange={(e) =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              interviewDate: e.target.value,
+                            }))
+                          }
+                          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#0173b6]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Waktu Mulai (WIB)
+                      </label>
+                      <div className="relative">
+                        <Clock
+                          size={15}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="time"
+                          value={stageModal.interviewTime}
+                          onChange={(e) =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              interviewTime: e.target.value,
+                            }))
+                          }
+                          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#0173b6]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {isOnline && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Link Google Meet <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Link2
+                          size={15}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                        />
+                        <input
+                          type="url"
+                          placeholder="https://meet.google.com/xxx-xxxx-xxx"
+                          value={stageModal.interviewLink}
+                          onChange={(e) =>
+                            setStageModal((prev) => ({
+                              ...prev,
+                              interviewLink: e.target.value,
+                            }))
+                          }
+                          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#0173b6]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {stageModal.sendInterviewEmail && (
+                    <div className="rounded-xl bg-white border border-slate-200/80 p-3 text-[11px] text-slate-600 space-y-1">
+                      <p className="font-bold text-slate-800">
+                        Ringkasan Email:{" "}
+                        {isMcu
+                          ? "Pemanggilan MCU Rekrutment RSU Avisena Cimahi"
+                          : isTestPraktek
+                          ? "Pemanggilan Test Praktik Perawat di RSU Avisena Cimahi"
+                          : isInterviewLanjutan
+                          ? isOnline
+                            ? "Konfirmasi Interview Online Lanjutan Rekrutmen RSU Avisena Cimahi"
+                            : isPracticalRole
+                            ? "Konfirmasi Interview Lanjutan"
+                            : "Konfirmasi Interview Lanjutan Rekrutmen RSU Avisena Cimahi"
+                          : "Pemanggilan Interview Awal Rekrutmen RSU Avisena Cimahi"}
+                      </p>
+                      <p>
+                        Kepada:{" "}
+                        <span className="font-semibold text-slate-800">
+                          {isBulk
+                            ? `${stageModal.bulkCandidateIds.length} pelamar terpilih (nama menyesuaikan)`
+                            : `sdr. ${singleApplicant?.nama || ""}`}
+                        </span>{" "}
+                        • Posisi:{" "}
+                        <span className="font-semibold text-slate-800">{job?.title || "-"}</span>
+                      </p>
+                      <p className="font-mono tabular-nums">
+                        {formatInterviewDateIndo(stageModal.interviewDate)} • Pukul{" "}
+                        {formatInterviewTimeIndo(stageModal.interviewTime)} WIB - Selesai
+                      </p>
+                      <p className="text-slate-500">
+                        {isMcu
+                          ? "RSU Avisena Cimahi • Darah rutin, HBsAg, Thorax • Biaya Rp150.000,- • Konfirmasi Ya / Tidak disertakan"
+                          : isTestPraktek
+                          ? "Tempat: RSU Avisena Cimahi (lobby ruang kaca) • Pakaian: Seragam perawat putih-putih • Tombol Ya / Tidak disertakan"
+                          : isOnline
+                          ? "Email ke-1 berisi tombol Ya / Tidak. Link Google Meet dikirim otomatis pada email ke-2 setelah kandidat klik Ya, Bersedia."
+                          : "Offline di RSU Avisena Cimahi • Pakaian: Bebas Sopan Rapi • Tombol Ya / Tidak disertakan"}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isOnboarding && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Mail size={15} className="text-emerald-700" />
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                        Email Pemanggilan Onboarding
+                      </h4>
+                    </div>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                      <input
+                        type="checkbox"
+                        checked={stageModal.sendInterviewEmail}
+                        onChange={(e) =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            sendInterviewEmail: e.target.checked,
+                          }))
+                        }
+                        className="checkbox checkbox-xs checkbox-success rounded"
+                      />
+                      <span>Kirim email onboarding</span>
+                    </label>
+                  </div>
+
+                  {/* Pilihan Hasil MCU */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      Status Hasil MCU
+                    </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            onboardingMcuResult: MCU_RESULT.NORMAL,
+                          }))
+                        }
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          stageModal.onboardingMcuResult === MCU_RESULT.NORMAL
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        MCU Normal (Lolos)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            onboardingMcuResult: MCU_RESULT.TIDAK_NORMAL,
+                          }))
+                        }
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          stageModal.onboardingMcuResult === MCU_RESULT.TIDAK_NORMAL
+                            ? "bg-amber-600 text-white border-amber-600 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        MCU Tidak Normal
+                      </button>
+                    </div>
+                  </div>
+
+                  {stageModal.onboardingMcuResult === MCU_RESULT.TIDAK_NORMAL ? (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        Pesan untuk Pelamar (MCU Tidak Normal){" "}
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <textarea
+                        rows={5}
+                        value={stageModal.onboardingCustomMessage}
+                        onChange={(e) =>
+                          setStageModal((prev) => ({
+                            ...prev,
+                            onboardingCustomMessage: e.target.value,
+                          }))
+                        }
+                        placeholder="Tuliskan informasi hasil MCU dan tindak lanjut yang ingin disampaikan kepada pelamar..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 leading-relaxed"
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        Isi pesan di atas akan langsung dikirim ke email pelamar dengan subject{" "}
+                        <strong>Pemanggilan Onboarding Rekrutmen RSU Avisena Cimahi</strong>.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                          Kategori Template Onboarding
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {(
+                            [
+                              { key: ONBOARDING_CATEGORY.PERAWAT_BIDAN, label: "Perawat / Bidan" },
+                              { key: ONBOARDING_CATEGORY.NAKES, label: "Nakes" },
+                              { key: ONBOARDING_CATEGORY.NON_MEDIS, label: "Non-Medis" },
+                              { key: ONBOARDING_CATEGORY.DOKTER, label: "Dokter" },
+                            ] as const
+                          ).map((item) => {
+                            const selected = stageModal.onboardingCategory === item.key;
+                            return (
+                              <button
+                                key={item.key}
+                                type="button"
+                                onClick={() =>
+                                  setStageModal((prev) => ({
+                                    ...prev,
+                                    onboardingCategory: item.key,
+                                    interviewTime:
+                                      item.key === ONBOARDING_CATEGORY.DOKTER
+                                        ? "10:00"
+                                        : "09:00",
+                                  }))
+                                }
+                                className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
+                                  selected
+                                    ? "bg-[#0173b6] text-white border-[#0173b6] shadow-xs"
+                                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                            Hari / Tanggal Onboarding
+                          </label>
+                          <div className="relative">
+                            <Calendar
+                              size={15}
+                              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                            />
+                            <input
+                              type="date"
+                              value={stageModal.interviewDate}
+                              onChange={(e) =>
+                                setStageModal((prev) => ({
+                                  ...prev,
+                                  interviewDate: e.target.value,
+                                }))
+                              }
+                              className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                            Waktu Kedatangan (WIB)
+                          </label>
+                          <div className="relative">
+                            <Clock
+                              size={15}
+                              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                            />
+                            <input
+                              type="time"
+                              value={stageModal.interviewTime}
+                              onChange={(e) =>
+                                setStageModal((prev) => ({
+                                  ...prev,
+                                  interviewTime: e.target.value,
+                                }))
+                              }
+                              className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {stageModal.sendInterviewEmail && (
+                        <div className="rounded-xl bg-white border border-slate-200/80 p-3 text-[11px] text-slate-600 space-y-1">
+                          <p className="font-bold text-slate-800">
+                            Ringkasan Email: Pemanggilan Onboarding Rekrutmen RSU Avisena Cimahi
+                          </p>
+                          <p>
+                            Kepada:{" "}
+                            <span className="font-semibold text-slate-800">
+                              {singleApplicant?.nama || ""}
+                            </span>{" "}
+                            • Posisi:{" "}
+                            <span className="font-semibold text-slate-800">
+                              {job?.title || "-"}
+                            </span>
+                          </p>
+                          <p className="font-mono tabular-nums">
+                            {formatInterviewDateIndo(stageModal.interviewDate)} • Pukul{" "}
+                            {formatInterviewTimeIndo(stageModal.interviewTime)} WIB (Lobby)
+                          </p>
+                          <p className="text-slate-500">
+                            {stageModal.onboardingCategory === ONBOARDING_CATEGORY.PERAWAT_BIDAN
+                              ? "Putih-putih perawat/bidan • Bawa 1 materai (Surat Keterangan Tempat Praktik)"
+                              : stageModal.onboardingCategory === ONBOARDING_CATEGORY.NAKES
+                              ? "Kemeja putih, celana/rok hitam, hijab hitam • Bawa 1 materai"
+                              : stageModal.onboardingCategory === ONBOARDING_CATEGORY.DOKTER
+                              ? "Pakaian Scrub • Tanda Tangan Perjanjian Kerja Sama"
+                              : "Kemeja putih, celana/rok hitam, hijab hitam • Tanda Tangan Kontrak Kerja"}
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-200 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={stageModal.isSaving}
+                  onClick={() =>
+                    setStageModal((prev) => ({ ...prev, isOpen: false, bulkCandidateIds: [] }))
+                  }
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={stageModal.isSaving}
+                  onClick={handleSaveStageChange}
+                  className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2.5 px-5 min-h-[44px] rounded-xl shadow-xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                >
+                  {stageModal.isSaving ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : ((isInvitationStage || isOnboarding) && stageModal.sendInterviewEmail) ||
+                    (isVerifikasiToPsikotest && stageModal.sendPsikotestEmail) ? (
+                    <Send size={15} />
+                  ) : (
+                    <Check size={15} />
+                  )}
+                  <span>
+                    {isBulk
+                      ? stageModal.sendInterviewEmail
+                        ? `Kirim Blast (${stageModal.bulkCandidateIds.length})`
+                        : `Pindahkan (${stageModal.bulkCandidateIds.length})`
+                      : ((isInvitationStage || isOnboarding) && stageModal.sendInterviewEmail) ||
+                        (isVerifikasiToPsikotest && stageModal.sendPsikotestEmail)
+                      ? "Simpan & Kirim Email"
+                      : "Simpan Status"}
+                  </span>
+                </button>
               </div>
             </div>
-
-            <div className="pt-4 border-t border-slate-200 flex justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={stageModal.isSaving}
-                onClick={() =>
-                  setStageModal((prev) => ({ ...prev, isOpen: false }))
-                }
-                className="px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={stageModal.isSaving}
-                onClick={handleSaveStageChange}
-                className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2.5 px-5 min-h-[44px] rounded-xl shadow-xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
-              >
-                {stageModal.isSaving ? (
-                  <Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <Check size={15} />
-                )}
-                <span>Simpan Status</span>
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </StandardModal>
+
+      {/* Dropdown Aksi Baris Tabel (Fixed position agar tidak terpotong overflow) */}
+      {openActionMenu && (() => {
+        const activeApplicant = applicants.find(
+          (a) => a.id === openActionMenu.applicantId
+        );
+        if (!activeApplicant) return null;
+
+        const hasAssessmentReport =
+          activeApplicant.status?.toUpperCase() === "ASSESSMENT" ||
+          activeApplicant.status?.toUpperCase() === "COMPLETED" ||
+          activeApplicant.status?.toUpperCase() === "ACCEPTED" ||
+          activeApplicant.status?.toUpperCase() === "REJECTED" ||
+          activeApplicant.essay_submitted ||
+          Boolean(activeApplicant.assessment_session_status);
+        const canResetLink =
+          canManageLowongan &&
+          Boolean(activeApplicant.assessment_session_status) &&
+          (activeApplicant.assessment_session_status || "").toUpperCase() !== "COMPLETED" &&
+          !["ACCEPTED", "REJECTED", "COMPLETED"].includes(
+            (activeApplicant.status || "").toUpperCase()
+          );
+        const normalizedStage = normalizePipelineStatus(activeApplicant.status);
+        const canReject =
+          canManageLowongan &&
+          normalizedStage !== PIPELINE_STATUS.DITOLAK &&
+          normalizedStage !== PIPELINE_STATUS.ONBOARDING &&
+          normalizedStage !== PIPELINE_STATUS.TIDAK_MELANJUTKAN;
+
+        return (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setOpenActionMenu(null)}
+            />
+            <div
+              style={{ top: openActionMenu.top, right: openActionMenu.right }}
+              className="fixed z-50 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl"
+            >
+              {hasAssessmentReport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenActionMenu(null);
+                    handleViewAssessment(activeApplicant.id, "all");
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <ClipboardList size={15} className="text-slate-500" />
+                  <span>Laporan Psikometri & Essay</span>
+                </button>
+              )}
+
+              {canResetLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenActionMenu(null);
+                    handleOpenResetLinkModal(activeApplicant);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <CalendarClock size={15} className="text-slate-500" />
+                  <span>Setting Ulang Magic Link</span>
+                </button>
+              )}
+
+              {canReject && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenActionMenu(null);
+                    handleRejectCandidate(activeApplicant.id);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <XCircle size={15} />
+                  <span>Tolak Kandidat</span>
+                </button>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       <JobQrModal
         isOpen={isQrModalOpen}

@@ -4,19 +4,41 @@
  * Perbaikan: Sinkronisasi kolom job_opening_id untuk menghindari SQL Error 500.
  */
 
+import crypto from "crypto";
 import { NextResponse, NextRequest } from "next/server";
 import pool from "@/app/lib/db";
 import {
   canUserAccessJobOpening,
   verifyAdminRequest,
 } from "@/app/lib/recruitmentAuth";
-import { isValidPipelineStatus } from "@/app/lib/recruitmentPipeline";
+import {
+  isPracticalTestPosition,
+  isValidPipelineStatus,
+  PIPELINE_STATUS,
+} from "@/app/lib/recruitmentPipeline";
 import { getActiveEssayBundleForOpening } from "@/app/lib/essayAssessment";
 import { ensureEssayReviewColumns } from "@/app/lib/essayReviewDb";
 import {
   ensurePgTestResultsTable,
   getActivePgPackageForOpening,
 } from "@/app/lib/pgAssessment";
+import {
+  buildInterviewAwalEmail,
+  buildInterviewLanjutanEmail,
+  buildMcuEmail,
+  buildOnboardingEmail,
+  buildTestPraktekEmail,
+  detectOnboardingCategory,
+  INTERVIEW_MODE,
+  MCU_RESULT,
+  ONBOARDING_CATEGORY,
+  type InterviewMode,
+  type McuResultType,
+  type OnboardingCategory,
+} from "@/app/lib/recruitmentEmails";
+import { ensureInterviewAwalColumns } from "@/app/lib/interviewAwalDb";
+import { ensureStageInvitationsTable } from "@/app/lib/stageInvitationDb";
+import { getTransporter } from "@/app/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -176,13 +198,353 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     }
 
     const { id } = await context.params;
-    const { status, job_opening_id } = await req.json();
+    const body = (await req.json()) as {
+      status?: string;
+      job_opening_id?: string;
+      interview_awal?: {
+        mode?: string;
+        date?: string;
+        time?: string;
+        link?: string;
+        send_email?: boolean;
+      };
+      stage_invitation?: {
+        mode?: string;
+        date?: string;
+        time?: string;
+        link?: string;
+        send_email?: boolean;
+      };
+      onboarding_invitation?: {
+        mcu_result?: string;
+        category?: string;
+        date?: string;
+        time?: string;
+        custom_message?: string;
+        send_email?: boolean;
+      };
+    };
+    const { status, job_opening_id, interview_awal, stage_invitation, onboarding_invitation } = body;
 
     if (!status || !job_opening_id) {
       return NextResponse.json({ message: "Status dan job_opening_id wajib diisi" }, { status: 400 });
     }
     if (!isValidPipelineStatus(status)) {
       return NextResponse.json({ message: "Status tahapan rekrutmen tidak valid." }, { status: 400 });
+    }
+
+    const normalizedStatus = status.trim().toUpperCase();
+    const invitationPayload = stage_invitation || interview_awal;
+    const isInvitationStage =
+      normalizedStatus === PIPELINE_STATUS.INTERVIEW_AWAL ||
+      normalizedStatus === PIPELINE_STATUS.TEST_PRAKTEK ||
+      normalizedStatus === PIPELINE_STATUS.INTERVIEW_LANJUTAN ||
+      normalizedStatus === PIPELINE_STATUS.MCU;
+
+    if (isInvitationStage && invitationPayload) {
+      const isTestPraktek = normalizedStatus === PIPELINE_STATUS.TEST_PRAKTEK;
+      const isMcu = normalizedStatus === PIPELINE_STATUS.MCU;
+      const rawMode =
+        isTestPraktek || isMcu
+          ? INTERVIEW_MODE.OFFLINE
+          : (invitationPayload.mode || "").trim().toUpperCase();
+
+      if (rawMode !== INTERVIEW_MODE.ONLINE && rawMode !== INTERVIEW_MODE.OFFLINE) {
+        return NextResponse.json(
+          { message: "Metode pelaksanaan wajib dipilih (Online atau Offline)." },
+          { status: 400 }
+        );
+      }
+
+      const mode: InterviewMode = rawMode;
+      const scheduledDate = (invitationPayload.date || "").trim();
+      const scheduledTime = (invitationPayload.time || "").trim();
+      const meetingLink = (invitationPayload.link || "").trim();
+      const shouldSendEmail = invitationPayload.send_email !== false;
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) {
+        return NextResponse.json(
+          { message: "Tanggal jadwal wajib diisi dengan format yang valid." },
+          { status: 400 }
+        );
+      }
+      if (!/^\d{2}:\d{2}$/.test(scheduledTime)) {
+        return NextResponse.json(
+          { message: "Jam mulai wajib diisi (format HH:MM)." },
+          { status: 400 }
+        );
+      }
+      if (mode === INTERVIEW_MODE.ONLINE && shouldSendEmail) {
+        try {
+          const parsedUrl = new URL(meetingLink);
+          if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+            throw new Error("Invalid protocol");
+          }
+        } catch {
+          return NextResponse.json(
+            { message: "Link Google Meet wajib berupa URL valid (https://...)." },
+            { status: 400 }
+          );
+        }
+      }
+
+      const infoRes = await pool.query<{
+        nama: string;
+        email: string;
+        job_title: string;
+      }>(
+        `SELECT c.nama, c.email, jo.title AS job_title
+         FROM public.application_status ast
+         INNER JOIN public.candidates c ON c.id = ast.candidate_id
+         INNER JOIN public.job_openings jo ON jo.id = ast.job_opening_id
+         WHERE ast.candidate_id = $1 AND ast.job_opening_id = $2
+         LIMIT 1`,
+        [id, job_opening_id]
+      );
+
+      if ((infoRes.rowCount ?? 0) === 0) {
+        return NextResponse.json({ message: "Data aplikasi tidak ditemukan" }, { status: 404 });
+      }
+
+      const candidateInfo = infoRes.rows[0];
+      await Promise.all([ensureInterviewAwalColumns(), ensureStageInvitationsTable()]);
+
+      const updateRes =
+        normalizedStatus === PIPELINE_STATUS.INTERVIEW_AWAL
+          ? await pool.query(
+              `UPDATE public.application_status
+               SET status = $1,
+                   interview_awal_mode = $2,
+                   interview_awal_date = $3::date,
+                   interview_awal_time = $4,
+                   interview_awal_link = $5,
+                   updated_at = NOW()
+               WHERE candidate_id = $6 AND job_opening_id = $7
+               RETURNING *`,
+              [
+                PIPELINE_STATUS.INTERVIEW_AWAL,
+                mode,
+                scheduledDate,
+                scheduledTime,
+                mode === INTERVIEW_MODE.ONLINE ? meetingLink || null : null,
+                id,
+                job_opening_id,
+              ]
+            )
+          : await pool.query(
+              `UPDATE public.application_status
+               SET status = $1, updated_at = NOW()
+               WHERE candidate_id = $2 AND job_opening_id = $3
+               RETURNING *`,
+              [normalizedStatus, id, job_opening_id]
+            );
+
+      let emailSent = false;
+      if (shouldSendEmail) {
+        const token = crypto.randomUUID();
+        const baseUrl = (process.env.NEXT_PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+        const confirmUrl = `${baseUrl}/recruitment/confirm/${token}`;
+        const declineUrl = `${baseUrl}/recruitment/confirm/${token}?action=decline`;
+
+        await pool.query(
+          `INSERT INTO public.recruitment_stage_invitations (
+             candidate_id, job_opening_id, stage, mode,
+             scheduled_date, scheduled_time, meeting_link, token
+           )
+           VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8::uuid)`,
+          [
+            id,
+            job_opening_id,
+            normalizedStatus,
+            mode,
+            scheduledDate,
+            scheduledTime,
+            mode === INTERVIEW_MODE.ONLINE ? meetingLink || null : null,
+            token,
+          ]
+        );
+
+        const isPracticalRole = isPracticalTestPosition(candidateInfo.job_title);
+        const emailPayload =
+          normalizedStatus === PIPELINE_STATUS.INTERVIEW_AWAL
+            ? buildInterviewAwalEmail({
+                mode,
+                candidateName: candidateInfo.nama,
+                jobTitle: candidateInfo.job_title,
+                interviewDate: scheduledDate,
+                interviewTime: scheduledTime,
+                meetingLink: mode === INTERVIEW_MODE.ONLINE ? meetingLink : null,
+                confirmUrl,
+                declineUrl,
+              })
+            : normalizedStatus === PIPELINE_STATUS.TEST_PRAKTEK
+            ? buildTestPraktekEmail({
+                candidateName: candidateInfo.nama,
+                jobTitle: candidateInfo.job_title,
+                testDate: scheduledDate,
+                testTime: scheduledTime,
+                confirmUrl,
+                declineUrl,
+              })
+            : normalizedStatus === PIPELINE_STATUS.MCU
+            ? buildMcuEmail({
+                isPracticalRole,
+                candidateName: candidateInfo.nama,
+                jobTitle: candidateInfo.job_title,
+                mcuDate: scheduledDate,
+                mcuTime: scheduledTime,
+                confirmUrl,
+                declineUrl,
+              })
+            : buildInterviewLanjutanEmail({
+                mode,
+                isPracticalRole,
+                candidateName: candidateInfo.nama,
+                jobTitle: candidateInfo.job_title,
+                interviewDate: scheduledDate,
+                interviewTime: scheduledTime,
+                confirmUrl,
+                declineUrl,
+              });
+
+        const transporter = getTransporter();
+        await transporter.sendMail({
+          from: `"People Development RSU Avisena" <${process.env.SMTP_USER}>`,
+          to: candidateInfo.email,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
+        });
+
+        if (normalizedStatus === PIPELINE_STATUS.INTERVIEW_AWAL) {
+          await pool.query(
+            `UPDATE public.application_status
+             SET interview_awal_sent_at = NOW()
+             WHERE candidate_id = $1 AND job_opening_id = $2`,
+            [id, job_opening_id]
+          );
+        }
+        emailSent = true;
+      }
+
+      const stageLabel =
+        normalizedStatus === PIPELINE_STATUS.INTERVIEW_AWAL
+          ? `Interview Awal (${mode === INTERVIEW_MODE.ONLINE ? "Online" : "Offline"})`
+          : normalizedStatus === PIPELINE_STATUS.TEST_PRAKTEK
+          ? "Test Praktek"
+          : normalizedStatus === PIPELINE_STATUS.MCU
+          ? "MCU"
+          : `Interview Lanjutan (${mode === INTERVIEW_MODE.ONLINE ? "Online" : "Offline"})`;
+
+      return NextResponse.json({
+        success: true,
+        emailSent,
+        message: emailSent
+          ? `Status berhasil dipindahkan ke ${stageLabel} dan email konfirmasi telah dikirim.`
+          : `Status berhasil diperbarui ke ${stageLabel}.`,
+        data: updateRes.rows[0],
+      });
+    }
+
+    if (normalizedStatus === PIPELINE_STATUS.ONBOARDING && onboarding_invitation) {
+      const mcuResultRaw = (onboarding_invitation.mcu_result || "").trim().toUpperCase();
+      const mcuResult: McuResultType =
+        mcuResultRaw === MCU_RESULT.TIDAK_NORMAL
+          ? MCU_RESULT.TIDAK_NORMAL
+          : MCU_RESULT.NORMAL;
+      const shouldSendEmail = onboarding_invitation.send_email !== false;
+      const onboardingDate = (onboarding_invitation.date || "").trim();
+      const onboardingTime = (onboarding_invitation.time || "").trim();
+      const customMessage = (onboarding_invitation.custom_message || "").trim();
+
+      if (shouldSendEmail && mcuResult === MCU_RESULT.NORMAL) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(onboardingDate)) {
+          return NextResponse.json(
+            { message: "Tanggal onboarding wajib diisi dengan format yang valid." },
+            { status: 400 }
+          );
+        }
+        if (!/^\d{2}:\d{2}$/.test(onboardingTime)) {
+          return NextResponse.json(
+            { message: "Jam kedatangan onboarding wajib diisi (format HH:MM)." },
+            { status: 400 }
+          );
+        }
+      }
+
+      if (shouldSendEmail && mcuResult === MCU_RESULT.TIDAK_NORMAL && !customMessage) {
+        return NextResponse.json(
+          { message: "Pesan untuk hasil MCU tidak normal wajib diisi." },
+          { status: 400 }
+        );
+      }
+
+      const infoRes = await pool.query<{
+        nama: string;
+        email: string;
+        job_title: string;
+        jenis_job: string | null;
+      }>(
+        `SELECT c.nama, c.email, jo.title AS job_title, j.jenis_job
+         FROM public.application_status ast
+         INNER JOIN public.candidates c ON c.id = ast.candidate_id
+         INNER JOIN public.job_openings jo ON jo.id = ast.job_opening_id
+         LEFT JOIN public.job j ON j.id = jo.job_id
+         WHERE ast.candidate_id = $1 AND ast.job_opening_id = $2
+         LIMIT 1`,
+        [id, job_opening_id]
+      );
+
+      if ((infoRes.rowCount ?? 0) === 0) {
+        return NextResponse.json({ message: "Data aplikasi tidak ditemukan" }, { status: 404 });
+      }
+
+      const candidateInfo = infoRes.rows[0];
+      const validCategories = Object.values(ONBOARDING_CATEGORY) as string[];
+      const rawCat = (onboarding_invitation.category || "").trim().toUpperCase();
+      const category: OnboardingCategory = validCategories.includes(rawCat)
+        ? (rawCat as OnboardingCategory)
+        : detectOnboardingCategory(candidateInfo.job_title, candidateInfo.jenis_job);
+
+      const updateRes = await pool.query(
+        `UPDATE public.application_status
+         SET status = $1, updated_at = NOW()
+         WHERE candidate_id = $2 AND job_opening_id = $3
+         RETURNING *`,
+        [PIPELINE_STATUS.ONBOARDING, id, job_opening_id]
+      );
+
+      let emailSent = false;
+      if (shouldSendEmail) {
+        const emailPayload = buildOnboardingEmail({
+          mcuResult,
+          category,
+          candidateName: candidateInfo.nama,
+          jobTitle: candidateInfo.job_title,
+          onboardingDate,
+          onboardingTime,
+          customMessage,
+        });
+
+        const transporter = getTransporter();
+        await transporter.sendMail({
+          from: `"People Development RSU Avisena" <${process.env.SMTP_USER}>`,
+          to: candidateInfo.email,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
+        });
+        emailSent = true;
+      }
+
+      return NextResponse.json({
+        success: true,
+        emailSent,
+        message: emailSent
+          ? mcuResult === MCU_RESULT.TIDAK_NORMAL
+            ? "Status diperbarui ke Onboarding & pesan hasil MCU tidak normal telah dikirim."
+            : "Status diperbarui ke Onboarding & email pemanggilan telah dikirim."
+          : "Status berhasil diperbarui ke Onboarding.",
+        data: updateRes.rows[0],
+      });
     }
 
     const result = await pool.query(
