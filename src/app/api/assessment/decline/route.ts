@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
       job_title: string;
       application_status: string | null;
       alasan_tidak_melanjutkan: string | null;
+      kritik_saran_tidak_melanjutkan: string | null;
     }>(
       `SELECT
          ca.id AS assessment_id,
@@ -37,7 +38,8 @@ export async function GET(request: NextRequest) {
          c.nama AS candidate_name,
          jo.title AS job_title,
          ast.status AS application_status,
-         ast.alasan_tidak_melanjutkan
+         ast.alasan_tidak_melanjutkan,
+         ast.kritik_saran_tidak_melanjutkan
        FROM public.candidate_assessments ca
        INNER JOIN public.candidates c ON c.id = ca.candidate_id
        INNER JOIN public.job_openings jo ON jo.id = ca.job_opening_id
@@ -76,6 +78,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const token = typeof body?.token === "string" ? body.token.trim() : "";
     const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+    const feedback = typeof body?.feedback === "string" ? body.feedback.trim() : "";
 
     if (!token) {
       return NextResponse.json(
@@ -128,10 +131,11 @@ export async function POST(request: NextRequest) {
       `UPDATE public.application_status
        SET status = 'TIDAK_MELANJUTKAN',
            alasan_tidak_melanjutkan = $1,
+           kritik_saran_tidak_melanjutkan = $2,
            declined_at = NOW(),
            updated_at = NOW()
-       WHERE candidate_id = $2 AND job_opening_id = $3`,
-      [reason, session.candidate_id, session.job_opening_id]
+       WHERE candidate_id = $3 AND job_opening_id = $4`,
+      [reason, feedback || null, session.candidate_id, session.job_opening_id]
     );
 
     await client.query(
