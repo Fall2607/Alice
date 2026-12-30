@@ -49,6 +49,22 @@ export const CUTI_TYPE_CONFIGS: readonly CutiTypeConfig[] = [
     description: "Cuti khusus kedukaan saudara kandung seibu/seayah selama 1 hari efektif sesuai plotting shift.",
   },
   {
+    value: "Cuti Meninggal Orang Serumah",
+    label: "Cuti Meninggal Dunia Orang Serumah (1 Hari)",
+    shortLabel: "Cuti Duka Orang Serumah",
+    category: "khusus",
+    quotaCalendarDays: 1,
+    description: "Cuti khusus kedukaan orang yang tinggal serumah dengan karyawan selama 1 hari efektif sesuai plotting shift.",
+  },
+  {
+    value: "Cuti Musibah Kebakaran",
+    label: "Cuti Musibah Kebakaran Tempat Tinggal (2 Hari)",
+    shortLabel: "Cuti Musibah Kebakaran",
+    category: "khusus",
+    quotaCalendarDays: 2,
+    description: "Cuti khusus musibah kebakaran tempat tinggal karyawan selama 2 hari efektif sesuai plotting shift.",
+  },
+  {
     value: "Cuti Istri Melahirkan",
     label: "Cuti Istri Melahirkan (2 Hari)",
     shortLabel: "Cuti Istri Melahirkan",
@@ -97,6 +113,9 @@ export function isCutiKhususType(jenisCuti?: string | null): boolean {
     normalized.includes("meninggal") ||
     normalized.includes("melahirkan") ||
     normalized.includes("khitanan") ||
-    normalized.includes("pembaptisan")
+    normalized.includes("pembaptisan") ||
+    normalized.includes("serumah") ||
+    normalized.includes("kebakaran") ||
+    normalized.includes("musibah")
   );
 }

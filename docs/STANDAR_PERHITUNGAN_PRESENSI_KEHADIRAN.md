@@ -57,9 +57,11 @@ Sistem memisahkan hak cuti pegawai menjadi dua kelompok besar yang terintegrasi 
 | 2 | **Cuti Pernikahan Anak** | 2 Hari | Pernikahan anak kandung/sah karyawan |
 | 3 | **Cuti Meninggal Keluarga Inti** | 2 Hari | Istri, suami, anak, orang tua, atau mertua meninggal dunia |
 | 4 | **Cuti Meninggal Saudara Kandung** | 1 Hari | Saudara kandung seibu dan/atau seayah meninggal dunia |
-| 5 | **Cuti Istri Melahirkan** | 2 Hari | Mendampingi istri sah melahirkan |
-| 6 | **Cuti Khitanan Anak** | 2 Hari | Acara khitanan anak karyawan |
-| 7 | **Cuti Pembaptisan Anak** | 2 Hari | Acara pembaptisan anak karyawan |
+| 5 | **Cuti Meninggal Orang Serumah** | 1 Hari | Orang yang tinggal serumah dengan karyawan meninggal dunia |
+| 6 | **Cuti Musibah Kebakaran** | 2 Hari | Musibah kebakaran tempat tinggal karyawan |
+| 7 | **Cuti Istri Melahirkan** | 2 Hari | Mendampingi istri sah melahirkan |
+| 8 | **Cuti Khitanan Anak** | 2 Hari | Acara khitanan anak karyawan |
+| 9 | **Cuti Pembaptisan Anak** | 2 Hari | Acara pembaptisan anak karyawan |
 
 ---
 
