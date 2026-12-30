@@ -137,7 +137,7 @@ export async function evaluateAssessmentCompletion(
          SET status = 'COMPLETED', updated_at = NOW()
          WHERE candidate_id = $1
            AND job_opening_id = $2
-           AND UPPER(COALESCE(status, '')) NOT IN ('ACCEPTED', 'REJECTED')`,
+           AND UPPER(COALESCE(status, '')) IN ('', 'SUBMITTED', 'APPLIED', 'PENDING', 'VERIFIKASI_BERKAS', 'ASSESSMENT', 'PSIKOTEST', 'COMPLETED')`,
         [candidateId, jobOpeningId]
       );
     }

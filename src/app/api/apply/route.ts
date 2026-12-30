@@ -551,6 +551,8 @@ export async function GET(req: NextRequest) {
         c.no_whatsapp, 
         c.created_at, 
         as_stat.status, 
+        as_stat.alasan_tidak_melanjutkan,
+        as_stat.declined_at,
         as_stat.suitability_match,
         as_stat.id as application_status_id,
         COALESCE(as_stat.sumber_info_loker, c.sumber_info_loker) as sumber_info_loker,

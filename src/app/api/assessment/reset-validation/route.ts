@@ -3,6 +3,8 @@ import nodemailer from "nodemailer";
 import pool from "@/app/lib/db";
 import { verifyAdminRequest } from "@/app/lib/recruitmentAuth";
 import { getActiveEssayBundleForOpening } from "@/app/lib/essayAssessment";
+import { getActivePgPackageForOpening } from "@/app/lib/pgAssessment";
+import { buildPsikotestInviteEmail } from "@/app/lib/recruitmentEmails";
 
 export const dynamic = "force-dynamic";
 
@@ -153,46 +155,28 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        const testUrl = `${process.env.NEXT_PUBLIC_BASE_URL}/assessment/${session.token}`;
-        const essayBundle = await getActiveEssayBundleForOpening(job_opening_id, client);
-        const modulesSummary = essayBundle
-          ? `Ujian Psikometri Online (MBTI, DISC, PAPI Kostik, CFIT) & Tes Essay Kompetensi (${essayBundle.durasiMenit} Menit)`
-          : `Ujian Psikometri Online (MBTI, DISC, PAPI Kostik, & CFIT)`;
+        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "";
+        const testUrl = `${baseUrl}/assessment/${session.token}`;
+        const declineUrl = `${baseUrl}/assessment/${session.token}/decline`;
+        const [essayBundle, pgPkg] = await Promise.all([
+          getActiveEssayBundleForOpening(job_opening_id, client),
+          getActivePgPackageForOpening(job_opening_id, client),
+        ]);
+        const emailPayload = buildPsikotestInviteEmail({
+          candidateName: session.candidate_name,
+          jobTitle: session.job_title,
+          accessCode: nextAccessCode,
+          scheduledDate: scheduled_date,
+          testUrl,
+          declineUrl,
+          hasExtraModule: Boolean(essayBundle || pgPkg),
+        });
 
         await transporter.sendMail({
           from: `"People Development RSU Avisena" <${process.env.SMTP_USER}>`,
           to: session.candidate_email,
-          subject: `Pembaruan Jadwal Tes Seleksi: ${session.job_title} - RSU Avisena`,
-          html: `
-            <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #f1f5f9; padding: 30px; border-radius: 16px; color: #1e293b; background-color: #ffffff;">
-              <div style="text-align: center; margin-bottom: 30px;">
-                <span style="font-size: 24px; font-weight: 900; color: #0173b6; letter-spacing: -0.05em;">ALICE ASSESSMENT</span>
-                <p style="font-size: 10px; font-weight: bold; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.2em; margin-top: 5px;">RSU Avisena Recruitment</p>
-              </div>
-              <p>Yth. <strong>${session.candidate_name}</strong>,</p>
-              <p>Masa berlaku tautan ujian Anda untuk posisi <strong>${session.job_title}</strong> telah diperbarui oleh Tim HC RSU Avisena (${modulesSummary}).</p>
-
-              <div style="background-color: #f8fafc; border: 1px solid #f1f5f9; border-radius: 12px; padding: 25px; margin: 30px 0; text-align: center;">
-                <p style="margin: 0 0 10px 0; font-size: 10px; text-transform: uppercase; letter-spacing: 0.15em; color: #64748b; font-weight: 800;">Kode Akses Otorisasi</p>
-                <h1 style="margin: 0; font-size: 40px; letter-spacing: 0.2em; color: #0173b6; font-family: 'Courier New', Courier, monospace; font-weight: 900;">${nextAccessCode}</h1>
-                <p style="margin: 15px 0 0 0; font-size: 10px; color: #94a3b8; font-style: italic;">* Gunakan kode ini pada halaman verifikasi ujian</p>
-              </div>
-
-              <div style="text-align: center; margin: 35px 0;">
-                <a href="${testUrl}" style="background-color: #0173b6; color: #ffffff; padding: 16px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em;">Buka Modul Ujian</a>
-              </div>
-
-              <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px; color: #64748b;">
-                <tr>
-                  <td style="padding: 6px 0; font-weight: bold; width: 160px;">Jadwal Aktif Baru</td>
-                  <td style="padding: 6px 0; font-weight: 800; color: #0173b6;">: ${new Date(scheduled_date).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (00:00 - 23:59 WIB)</td>
-                </tr>
-              </table>
-
-              <hr style="border: 0; border-top: 1px solid #f1f5f9; margin: 24px 0;">
-              <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">Email ini dikirim otomatis oleh Sistem Rekrutmen RSU Avisena.</p>
-            </div>
-          `,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
         });
         emailSent = true;
       } catch (mailErr) {

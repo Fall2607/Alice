@@ -52,10 +52,18 @@ import {
   CalendarClock,
   Copy,
   Trash2,
+  ArrowRightLeft,
 } from "lucide-react";
 
 import JobQrModal from "@/app/components/admin/JobQrModal";
 import CandidateProfileModal from "@/app/components/admin/CandidateProfileModal";
+import {
+  PIPELINE_STATUS,
+  getPipelineStageConfig,
+  getPipelineStagesForJob,
+  normalizePipelineStatus,
+  type PipelineStatus,
+} from "@/app/lib/recruitmentPipeline";
 
 import AssessmentSelector from "@/app/components/admin/AssessmentSelector";
 import EssayBundleSelector from "@/app/components/admin/EssayBundleSelector";
@@ -104,6 +112,8 @@ interface ApplicantSummary {
   no_whatsapp: string;
   created_at: string;
   status: string;
+  alasan_tidak_melanjutkan?: string | null;
+  declined_at?: string | null;
   job_opening_id: string;
   suitability_match?: string | number;
   application_status_id?: string;
@@ -253,8 +263,21 @@ export default function DetailLowonganPage() {
 
   // Filter & Search states
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<FormOption | null>(null);
+  const [activePipelineStage, setActivePipelineStage] = useState<"ALL" | PipelineStatus>("ALL");
   const [essayFilter, setEssayFilter] = useState<FormOption | null>(null);
+
+  // Move pipeline stage modal
+  const [stageModal, setStageModal] = useState<{
+    isOpen: boolean;
+    applicant: ApplicantSummary | null;
+    nextStatus: PipelineStatus;
+    isSaving: boolean;
+  }>({
+    isOpen: false,
+    applicant: null,
+    nextStatus: PIPELINE_STATUS.VERIFIKASI_BERKAS,
+    isSaving: false,
+  });
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -341,17 +364,33 @@ export default function DetailLowonganPage() {
     fetchData();
   }, [slug]);
 
+  const availableStages = useMemo(
+    () => getPipelineStagesForJob(job?.nama_job || job?.title),
+    [job?.nama_job, job?.title]
+  );
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: applicants.length };
+    for (const stage of availableStages) {
+      counts[stage.value] = 0;
+    }
+    for (const applicant of applicants) {
+      const normalized = normalizePipelineStatus(applicant.status);
+      counts[normalized] = (counts[normalized] || 0) + 1;
+    }
+    return counts;
+  }, [applicants, availableStages]);
+
   // --- STATS KPI PELAMAR ---
   const stats = useMemo(() => {
     const total = applicants.length;
-    const pending = applicants.filter((a) => {
-      const s = (a.status || "").toUpperCase();
-      return !s || ["SUBMITTED", "APPLIED", "PENDING"].includes(s);
-    }).length;
-    const assessment = applicants.filter((a) => (a.status || "").toUpperCase() === "ASSESSMENT").length;
-    const accepted = applicants.filter((a) => ["ACCEPTED", "COMPLETED"].includes((a.status || "").toUpperCase())).length;
+    const pending = stageCounts[PIPELINE_STATUS.VERIFIKASI_BERKAS] || 0;
+    const assessment = stageCounts[PIPELINE_STATUS.PSIKOTEST] || 0;
+    const accepted =
+      (stageCounts[PIPELINE_STATUS.ONBOARDING] || 0) +
+      (stageCounts[PIPELINE_STATUS.MCU] || 0);
     return { total, pending, assessment, accepted };
-  }, [applicants]);
+  }, [applicants.length, stageCounts]);
 
   // --- FILTER & SEARCH APPLICANTS ---
   const filteredApplicants = useMemo(() => {
@@ -365,14 +404,10 @@ export default function DetailLowonganPage() {
         if (!namaMatch && !emailMatch && !waMatch) return false;
       }
 
-      // Status Pipeline Filter
-      if (statusFilter && statusFilter.value !== "ALL") {
-        const s = (applicant.status || "PENDING").toUpperCase();
-        if (statusFilter.value === "PENDING") {
-          if (!["SUBMITTED", "APPLIED", "PENDING"].includes(s)) return false;
-        } else if (s !== statusFilter.value) {
-          return false;
-        }
+      // Status Pipeline Filter (button strip)
+      if (activePipelineStage !== "ALL") {
+        const normalized = normalizePipelineStatus(applicant.status);
+        if (normalized !== activePipelineStage) return false;
       }
 
       // Essay Filter
@@ -385,23 +420,66 @@ export default function DetailLowonganPage() {
 
       return true;
     });
-  }, [applicants, searchTerm, statusFilter, essayFilter]);
+  }, [applicants, searchTerm, activePipelineStage, essayFilter]);
 
   // Reset pagination saat filter berubah
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, essayFilter]);
+  }, [searchTerm, activePipelineStage, essayFilter]);
 
   const hasActiveFilters = Boolean(
     searchTerm ||
-    (statusFilter && statusFilter.value !== "ALL") ||
+    activePipelineStage !== "ALL" ||
     (essayFilter && essayFilter.value !== "ALL")
   );
 
   const handleResetFilters = () => {
     setSearchTerm("");
-    setStatusFilter(null);
+    setActivePipelineStage("ALL");
     setEssayFilter(null);
+  };
+
+  const handleOpenStageModal = (applicant: ApplicantSummary) => {
+    setStageModal({
+      isOpen: true,
+      applicant,
+      nextStatus: normalizePipelineStatus(applicant.status),
+      isSaving: false,
+    });
+  };
+
+  const handleSaveStageChange = async () => {
+    const target = stageModal.applicant;
+    if (!target) return;
+
+    setStageModal((prev) => ({ ...prev, isSaving: true }));
+    try {
+      const response = await fetch(`/api/apply/${target.id}`, {
+        method: "PATCH",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          status: stageModal.nextStatus,
+          job_opening_id: slug,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || "Gagal memperbarui status tahapan pelamar.");
+      }
+
+      const stageCfg = getPipelineStageConfig(stageModal.nextStatus);
+      setApplicants((prev) =>
+        prev.map((a) =>
+          a.id === target.id ? { ...a, status: stageModal.nextStatus } : a
+        )
+      );
+      showSuccessToast(`Status ${target.nama} dipindahkan ke ${stageCfg.label}.`);
+      setStageModal((prev) => ({ ...prev, isOpen: false, isSaving: false }));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memproses perubahan status.";
+      showErrorToast(msg);
+      setStageModal((prev) => ({ ...prev, isSaving: false }));
+    }
   };
 
   // Pagination slice
@@ -512,7 +590,7 @@ export default function DetailLowonganPage() {
       }
 
       setApplicants((prev) =>
-        prev.map((a) => (a.id === applicant.id ? { ...a, status: "ASSESSMENT" } : a))
+        prev.map((a) => (a.id === applicant.id ? { ...a, status: "PSIKOTEST" } : a))
       );
       return true;
     } catch (err: unknown) {
@@ -1066,11 +1144,11 @@ export default function DetailLowonganPage() {
       {/* ======================================================== */}
       {activeTab === "detail" || !canManageLowongan ? (
         <div className="space-y-5">
-          {/* Filter Bar Pelamar */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Pipeline Stage Buttons (Dengan Jumlah Pelamar per Tahap) */}
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Filter &amp; Pencarian Pelamar
+                Tahapan Seleksi Pelamar
               </span>
               {hasActiveFilters && (
                 <button
@@ -1083,7 +1161,58 @@ export default function DetailLowonganPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setActivePipelineStage("ALL")}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] cursor-pointer min-h-[38px] ${
+                  activePipelineStage === "ALL"
+                    ? "bg-[#05445e] text-white border-[#05445e] shadow-xs"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <span>Semua</span>
+                <span
+                  className={`font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded-full ${
+                    activePipelineStage === "ALL"
+                      ? "bg-white/25 text-white"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {stageCounts.ALL ?? 0}
+                </span>
+              </button>
+
+              {availableStages.map((stage) => {
+                const isActive = activePipelineStage === stage.value;
+                const count = stageCounts[stage.value] ?? 0;
+                return (
+                  <button
+                    key={stage.value}
+                    type="button"
+                    onClick={() => setActivePipelineStage(stage.value)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] cursor-pointer min-h-[38px] ${
+                      isActive
+                        ? stage.activeButtonClass
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{stage.shortLabel}</span>
+                    <span
+                      className={`font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded-full ${
+                        isActive
+                          ? stage.countBadgeActiveClass
+                          : stage.countBadgeIdleClass
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-center pt-3 border-t border-slate-100">
               {/* Input Cari */}
               <div className="relative lg:col-span-2">
                 <input
@@ -1102,16 +1231,6 @@ export default function DetailLowonganPage() {
                     <X size={14} />
                   </button>
                 )}
-              </div>
-
-              {/* Filter Status Pipeline */}
-              <div>
-                <SearchableSelect
-                  options={PIPELINE_FILTER_OPTIONS}
-                  value={statusFilter}
-                  onChange={(val) => setStatusFilter(val as FormOption | null)}
-                  placeholder="Semua Status"
-                />
               </div>
 
               {/* Filter Evaluasi Essay */}
@@ -1271,51 +1390,49 @@ export default function DetailLowonganPage() {
                           {/* Status Pipeline */}
                           <td className="px-6 py-4">
                             {(() => {
-                              const rawStatus = (applicant.status || "SUBMITTED").toUpperCase();
+                              const normalized = normalizePipelineStatus(applicant.status);
+                              const stageCfg = getPipelineStageConfig(normalized);
+                              const sess = (applicant.assessment_session_status || "").toUpperCase();
                               const isSessionDone =
-                                rawStatus === "COMPLETED" ||
-                                (rawStatus === "ASSESSMENT" &&
-                                  (applicant.assessment_session_status || "").toUpperCase() === "COMPLETED");
-                              if (rawStatus === "ACCEPTED") {
-                                return (
-                                  <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    Diterima
+                                sess === "COMPLETED" ||
+                                (applicant.status || "").toUpperCase() === "COMPLETED";
+
+                              return (
+                                <div className="flex flex-col items-start gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full ${stageCfg.badgeClass}`}
+                                  >
+                                    {stageCfg.label}
                                   </span>
-                                );
-                              }
-                              if (rawStatus === "REJECTED") {
-                                return (
-                                  <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-100 text-rose-800 border border-rose-200">
-                                    Ditolak
-                                  </span>
-                                );
-                              }
-                              if (isSessionDone) {
-                                return (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-teal-50 text-teal-800 border border-teal-200">
-                                    <CheckCircle2 size={12} /> Selesai Test
-                                  </span>
-                                );
-                              }
-                              if (rawStatus === "ASSESSMENT") {
-                                const sess = (applicant.assessment_session_status || "").toUpperCase();
-                                return (
-                                  <div className="flex flex-col items-start gap-1">
-                                    <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                      Tahap Test
-                                    </span>
-                                    {sess === "EXPIRED" && (
+                                  {normalized === PIPELINE_STATUS.PSIKOTEST && (
+                                    isSessionDone ? (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                                        <CheckCircle2 size={11} /> Selesai Test
+                                      </span>
+                                    ) : sess === "EXPIRED" ? (
                                       <span className="text-[10px] font-bold text-rose-600">
                                         Link Kedaluwarsa
                                       </span>
+                                    ) : sess === "ONGOING" ? (
+                                      <span className="text-[10px] font-bold text-sky-700">
+                                        Sedang Mengerjakan
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] font-bold text-amber-700">
+                                        Belum Mengerjakan Test
+                                      </span>
+                                    )
+                                  )}
+                                  {normalized === PIPELINE_STATUS.TIDAK_MELANJUTKAN &&
+                                    applicant.alasan_tidak_melanjutkan && (
+                                      <span
+                                        className="text-[10px] font-medium text-slate-500 max-w-[190px] truncate"
+                                        title={applicant.alasan_tidak_melanjutkan}
+                                      >
+                                        Alasan: {applicant.alasan_tidak_melanjutkan}
+                                      </span>
                                     )}
-                                  </div>
-                                );
-                              }
-                              return (
-                                <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                                  Menunggu Berkas
-                                </span>
+                                </div>
                               );
                             })()}
                           </td>
@@ -1499,6 +1616,18 @@ export default function DetailLowonganPage() {
                                     <XCircle size={16} />
                                   </button>
                                 </>
+                              )}
+
+                              {/* Tombol Ubah Tahap / Status Pipeline (Khusus HC) */}
+                              {canManageLowongan && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenStageModal(applicant)}
+                                  className="p-1.5 rounded-lg text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                                  title="Pindahkan Tahap / Ubah Status Pelamar"
+                                >
+                                  <ArrowRightLeft size={16} />
+                                </button>
                               )}
 
                               {/* Tombol Setting Ulang Validasi Magic Link (Khusus HC bila belum COMPLETED) */}
@@ -2381,6 +2510,96 @@ export default function DetailLowonganPage() {
                   <CalendarClock size={15} />
                 )}
                 <span>Aktifkan Ulang Validasi</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </StandardModal>
+
+      <StandardModal
+        isOpen={stageModal.isOpen}
+        onClose={() =>
+          !stageModal.isSaving &&
+          setStageModal((prev) => ({ ...prev, isOpen: false }))
+        }
+        title="Ubah Tahap Seleksi Pelamar"
+        subtitle="Pindahkan pelamar ke tahapan rekrutmen berikutnya atau tandai hasil akhir"
+        size="md"
+      >
+        {stageModal.applicant && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {stageModal.applicant.nama}
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {stageModal.applicant.email}
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0 ${
+                  getPipelineStageConfig(stageModal.applicant.status).badgeClass
+                }`}
+              >
+                {getPipelineStageConfig(stageModal.applicant.status).label}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Pilih Tahap / Status Baru
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {availableStages.map((stage) => {
+                  const isSelected = stageModal.nextStatus === stage.value;
+                  return (
+                    <button
+                      key={stage.value}
+                      type="button"
+                      onClick={() =>
+                        setStageModal((prev) => ({
+                          ...prev,
+                          nextStatus: stage.value,
+                        }))
+                      }
+                      className={`px-3.5 py-2.5 min-h-[42px] rounded-xl border text-left text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
+                        isSelected
+                          ? stage.activeButtonClass
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>{stage.label}</span>
+                      {isSelected && <Check size={14} strokeWidth={3} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={stageModal.isSaving}
+                onClick={() =>
+                  setStageModal((prev) => ({ ...prev, isOpen: false }))
+                }
+                className="px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={stageModal.isSaving}
+                onClick={handleSaveStageChange}
+                className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2.5 px-5 min-h-[44px] rounded-xl shadow-xs transition-all active:scale-[0.98] text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              >
+                {stageModal.isSaving ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Check size={15} />
+                )}
+                <span>Simpan Status</span>
               </button>
             </div>
           </div>

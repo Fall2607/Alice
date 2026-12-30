@@ -10,6 +10,7 @@ import {
   canUserAccessJobOpening,
   verifyAdminRequest,
 } from "@/app/lib/recruitmentAuth";
+import { isValidPipelineStatus } from "@/app/lib/recruitmentPipeline";
 import { getActiveEssayBundleForOpening } from "@/app/lib/essayAssessment";
 import { ensureEssayReviewColumns } from "@/app/lib/essayReviewDb";
 import {
@@ -179,6 +180,9 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
     if (!status || !job_opening_id) {
       return NextResponse.json({ message: "Status dan job_opening_id wajib diisi" }, { status: 400 });
+    }
+    if (!isValidPipelineStatus(status)) {
+      return NextResponse.json({ message: "Status tahapan rekrutmen tidak valid." }, { status: 400 });
     }
 
     const result = await pool.query(
