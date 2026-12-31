@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Image from "next/image";
 import {
   Briefcase,
   Building2,
@@ -25,6 +24,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { getSafeImageUrl } from "@/app/utils/imageUrl";
 
 interface CandidateProfileModalProps {
   readonly isOpen: boolean;
@@ -158,22 +158,33 @@ export default function CandidateProfileModal({
                 <div className="flex flex-col md:flex-row items-center md:items-start gap-5">
                   {/* Avatar dengan bingkai tebal khas Alice */}
                   <div className="w-24 h-24 rounded-2xl border-[5px] border-white/90 shadow-xl bg-white overflow-hidden relative shrink-0 flex items-center justify-center">
-                    {candidateDetail.documents?.pas_foto_url ? (
-                      <a
-                        href={candidateDetail.documents.pas_foto_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block w-full h-full relative group"
-                        title="Klik untuk membuka pas foto ukuran penuh"
-                      >
-                        <Image
-                          src={candidateDetail.documents.pas_foto_url}
-                          alt={`Foto ${candidateDetail.nama}`}
-                          fill
-                          className="object-cover"
-                        />
-                      </a>
-                    ) : (
+                    {candidateDetail.documents?.pas_foto_url ? (() => {
+                      const safePhotoUrl = getSafeImageUrl(
+                        candidateDetail.documents.pas_foto_url,
+                        "/img/potrait/man.jpg"
+                      );
+                      return (
+                        <a
+                          href={safePhotoUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block w-full h-full relative group"
+                          title="Klik untuk membuka pas foto ukuran penuh"
+                        >
+                          <img
+                            src={safePhotoUrl}
+                            alt={`Foto ${candidateDetail.nama}`}
+                            onError={(e) => {
+                              const img = e.currentTarget as HTMLImageElement;
+                              if (!img.src.endsWith("/img/potrait/man.jpg")) {
+                                img.src = "/img/potrait/man.jpg";
+                              }
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        </a>
+                      );
+                    })() : (
                       <User size={40} className="text-slate-300" />
                     )}
                   </div>
@@ -835,10 +846,11 @@ export default function CandidateProfileModal({
                             const label =
                               DOCUMENT_LABELS[key] ||
                               key.replace("_url", "").replace(/_/g, " ").toUpperCase();
+                            const safeDocUrl = getSafeImageUrl(url as string, "#");
                             return (
                               <a
                                 key={key}
-                                href={url as string}
+                                href={safeDocUrl}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="p-3.5 bg-slate-50 hover:bg-[#0173b6] text-slate-800 hover:text-white border border-slate-200/80 rounded-xl flex items-center justify-between gap-3 transition-all group min-h-[48px]"
@@ -873,10 +885,12 @@ export default function CandidateProfileModal({
                           <span>Dokumen Pendukung Lainnya ({otherDocs.length})</span>
                         </h4>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {otherDocs.map((doc, idx) => (
+                          {otherDocs.map((doc, idx) => {
+                            const safeOtherUrl = getSafeImageUrl(doc.file_url, "#");
+                            return (
                             <a
                               key={doc.id || idx}
-                              href={doc.file_url || "#"}
+                              href={safeOtherUrl}
                               target="_blank"
                               rel="noreferrer"
                               className="p-3.5 bg-slate-50 hover:bg-[#0173b6] text-slate-800 hover:text-white border border-slate-200/80 rounded-xl flex items-center justify-between gap-3 transition-all group min-h-[48px]"
@@ -889,7 +903,8 @@ export default function CandidateProfileModal({
                                 className="shrink-0 text-slate-400 group-hover:text-white"
                               />
                             </a>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     </div>
