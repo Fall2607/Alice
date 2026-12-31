@@ -18,7 +18,24 @@ export async function GET(req: NextRequest) {
     }
 
     // Hanya izinkan proxy untuk Storage Server yang sah
-    const allowedHosts = ["182.253.37.110:4000", "182.253.37.110", "192.168.100.10:4000", "localhost:4000"];
+    const internalStorageBase = (process.env.INTERNAL_STORAGE_URL || "")
+      .trim()
+      .replace(/\/+$/, "");
+    const allowedHosts = new Set([
+      "182.253.37.110:4000",
+      "182.253.37.110",
+      "192.168.100.10:4000",
+      "localhost:4000",
+    ]);
+
+    if (internalStorageBase) {
+      try {
+        allowedHosts.add(new URL(internalStorageBase).host);
+      } catch {
+        console.warn("INTERNAL_STORAGE_URL tidak valid:", internalStorageBase);
+      }
+    }
+
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(targetUrl);
@@ -26,16 +43,47 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ message: "Format URL tidak valid." }, { status: 400 });
     }
 
-    if (!allowedHosts.includes(parsedUrl.host)) {
+    if (!allowedHosts.has(parsedUrl.host)) {
       return NextResponse.json({ message: "Host tidak diizinkan." }, { status: 403 });
     }
 
-    const response = await fetch(targetUrl, {
-      headers: {
-        "User-Agent": "Alice-Image-Proxy/1.0",
-      },
-      cache: "force-cache",
-    });
+    // Prioritaskan INTERNAL_STORAGE_URL bila di-set (misal di Coolify satu LAN dengan storage)
+    const candidateUrls: string[] = [];
+    if (internalStorageBase) {
+      candidateUrls.push(`${internalStorageBase}${parsedUrl.pathname}${parsedUrl.search}`);
+    }
+    if (!candidateUrls.includes(targetUrl)) {
+      candidateUrls.push(targetUrl);
+    }
+
+    let response: Response | null = null;
+    let lastError: unknown = null;
+
+    for (const candidateUrl of candidateUrls) {
+      try {
+        const res = await fetch(candidateUrl, {
+          headers: {
+            "User-Agent": "Alice-Image-Proxy/1.0",
+          },
+          cache: "no-store",
+        });
+        if (res.ok) {
+          response = res;
+          break;
+        }
+        response = res;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    if (!response) {
+      console.error("Proxy Image Fetch Failed:", lastError);
+      return NextResponse.json(
+        { message: "Gagal terhubung ke storage server." },
+        { status: 502 }
+      );
+    }
 
     if (!response.ok) {
       return NextResponse.json(
