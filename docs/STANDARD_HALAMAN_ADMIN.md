@@ -461,8 +461,21 @@ Seluruh halaman yang menampilkan metrik kehadiran (**Dashboard Awal Login `/admi
    - Setiap tanggal yang sudah berjalan (`tanggal <= hari ini`) yang bukan Cuti, Izin, atau Libur resmi—**baik pegawai sudah terplotting shift maupun belum/tidak terplotting shiftnya**—dan tidak terdapat log presensi hadir, **wajib dihitung sebagai Alpha (`totalAlpha++`)**.
 3. **Preset Periode Cut-Off 26–25**:
    - Tombol preset **`Bulan Berjalan (26–25)`** dan **`Bulan Lalu (26–25)`** pada halaman Rekapitulasi Kehadiran selalu mengikuti siklus tanggal 26 s/d 25 (bukan tanggal kalender 1 s/d 30/31).
-4. **Card Pembanding Tepat Waktu vs Terlambat**:
-   - Deretan 6 Card KPI pada `/admin/kehadiran/rekap` wajib memuat kartu perbandingan langsung antara **User Tepat Waktu (`Xx Tepat`)** vs **User Terlambat (`Yx Telat`)** dilengkapi *mini dual-segment progress bar* (Emerald vs Amber).
+4. **Card Pembanding Tepat Waktu vs Terlambat & Keseragaman Rekap Harian / Bulanan**:
+   - Kedua halaman **`/admin/kehadiran/harian`** dan **`/admin/kehadiran/rekap`** wajib mengikuti tata letak yang identik:
+     1. **Header**: Tag kategori + H1 + Deskripsi + tombol **`Export Excel`** seragam berwarna Avisena Blue (`bg-[#0173b6] hover:bg-[#005f98] text-white rounded-xl min-h-[42px]`, ikon `Download`). Dilarang menambahkan link *"Kembali ke Dashboard Kehadiran"* pada header Rekap Harian.
+     2. **Filter Bar di Atas Kartu**: Seluruh kontrol filter & tanggal diletakkan **sebelum** baris kartu KPI.
+     3. **Baris 1 — 4 Card Utama** (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-4`):
+        - `Total Karyawan` (Biru `#0173b6`, `Users`)
+        - `% Kehadiran` / `Rata-Rata Kehadiran` dengan badge hijau `Rate` (Emerald, `CalendarDays`)
+        - **`Tepat Waktu vs Telat`** (kartu perbandingan 2 kotak mini Emerald vs Amber + *mini dual-segment progress bar*)
+        - `Total Alpha` (Rose, `AlertTriangle`)
+     4. **Baris 2 — 5 Card Status** (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-5`):
+        - `Cuti Tahunan` (Indigo, `Palmtree`)
+        - `Cuti Khusus` (Cyan, `Calendar`)
+        - `Izin` (Sky, `Users`)
+        - `Sakit` (Teal, `Stethoscope`)
+        - `Libur / Off` (Slate, `Coffee`)
 
 ---
 

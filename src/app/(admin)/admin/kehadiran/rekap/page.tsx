@@ -210,6 +210,10 @@ export default function RekapAbsensiPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [selectedUserDetail, setSelectedUserDetail] = useState<KaryawanRekap | null>(null);
+  const [statusModalKey, setStatusModalKey] = useState<
+    "cuti" | "cuti_khusus" | "izin" | "sakit" | null
+  >(null);
+  const [statusModalSearch, setStatusModalSearch] = useState("");
 
   // Inisialisasi periode cut-off 26 - 25 & Departemen
   useEffect(() => {
@@ -707,11 +711,11 @@ export default function RekapAbsensiPage() {
             </button>
           </div>
 
-          {/* Export Button */}
+          {/* Export Button (Seragam dengan Rekap Harian) */}
           <button
             onClick={handleExport}
             disabled={isExporting || isLoading || filteredData.length === 0}
-            className="btn btn-sm min-h-[38px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 disabled:bg-slate-200 disabled:text-slate-400 gap-2"
+            className="btn btn-sm min-h-[42px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 disabled:bg-slate-200 disabled:text-slate-400 gap-2"
           >
             {isExporting ? (
               <Loader2 size={15} className="animate-spin" />
@@ -723,197 +727,7 @@ export default function RekapAbsensiPage() {
         </div>
       </div>
 
-      {/* LAYER 2: KPI / SUMMARY RIBBON (2 Baris Rapi: 4 Card Utama + 3 Card Cuti, Sakit, Libur) */}
-      <div className="space-y-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* CARD 1: TOTAL KARYAWAN */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Karyawan</p>
-              <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
-                {totalKaryawan} <span className="text-xs font-semibold text-slate-400 font-sans">Pegawai</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalHadirAll} Hari Hadir Fisik
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
-              <Users size={22} />
-            </div>
-          </div>
-
-          {/* CARD 2: PERSENTASE KEHADIRAN ((Tepat + Telat + Cuti + Izin + Sakit) * 100 / (Hari Kerja - Libur)) */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rata-Rata Kehadiran</p>
-                <span className="badge badge-xs badge-success text-[9px] font-bold text-white">Rate</span>
-              </div>
-              <p className="text-2xl font-black text-emerald-600 font-mono tabular-nums mt-0.5">
-                {Math.min(Number(avgKehadiran), 100)}%
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalHadirPlusCutiIzinAll} / {totalPlottingAll} Hari Wajib
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-              <CalendarDays size={22} />
-            </div>
-          </div>
-
-          {/* CARD 3: PERBANDINGAN USER TEPAT WAKTU VS TERLAMBAT */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Tepat Waktu vs Telat
-              </p>
-              <Clock size={14} className="text-slate-400 shrink-0" />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 my-1.5 items-center">
-              <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-xl px-2.5 py-1.5">
-                <div className="flex items-baseline justify-between gap-1">
-                  <span className="text-base font-black text-emerald-600 font-mono tabular-nums leading-none">
-                    {totalUserTepatWaktu}
-                  </span>
-                  <span className="text-[9px] font-bold uppercase text-emerald-700">User</span>
-                </div>
-                <p className="text-[10px] font-mono tabular-nums text-emerald-700/80 font-semibold mt-0.5 truncate">
-                  {totalTepatWaktuAll}x Tepat
-                </p>
-              </div>
-
-              <div className="bg-amber-50/70 border border-amber-200/60 rounded-xl px-2.5 py-1.5">
-                <div className="flex items-baseline justify-between gap-1">
-                  <span className="text-base font-black text-amber-600 font-mono tabular-nums leading-none">
-                    {totalUserTelat}
-                  </span>
-                  <span className="text-[9px] font-bold uppercase text-amber-700">User</span>
-                </div>
-                <p className="text-[10px] font-mono tabular-nums text-amber-700/80 font-semibold mt-0.5 truncate">
-                  {totalTelat}x Telat
-                </p>
-              </div>
-            </div>
-
-            {/* Mini Bar Pembanding Tepat Waktu vs Terlambat */}
-            <div className="space-y-1">
-              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
-                <div
-                  style={{ width: `${tepatWaktuPct}%` }}
-                  className="bg-emerald-500 h-full transition-all duration-500"
-                  title={`Tepat Waktu: ${tepatWaktuPct}%`}
-                />
-                <div
-                  style={{ width: `${telatPct}%` }}
-                  className="bg-amber-400 h-full transition-all duration-500"
-                  title={`Terlambat: ${telatPct}%`}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* CARD 4: TOTAL ALPHA & IZIN */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Alpha</p>
-                {totalHariIzinAll > 0 && (
-                  <span className="badge badge-xs bg-sky-100 text-sky-700 font-bold font-mono text-[9px]">
-                    Izin: {avgIzinRate}%
-                  </span>
-                )}
-              </div>
-              <p className="text-2xl font-black text-rose-600 font-mono tabular-nums mt-0.5">
-                {totalAlpha} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalUserAlpha} User • Izin: {totalHariIzinAll} Hr ({totalUserIzin} User)
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
-              <AlertTriangle size={22} />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* CARD 5: PEGAWAI CUTI TAHUNAN */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuti Tahunan</p>
-                <span className="badge badge-xs bg-indigo-100 text-indigo-700 font-bold font-mono text-[9px]">{avgCutiRate}%</span>
-              </div>
-              <p className="text-2xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
-                {totalHariCutiAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalUserCuti} Pegawai Cuti Tahunan
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
-              <Palmtree size={22} />
-            </div>
-          </div>
-
-          {/* CARD 6: PEGAWAI CUTI KHUSUS */}
-          <div className="rekap-kpi-card bg-white border border-cyan-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">Cuti Khusus</p>
-                <span className="badge badge-xs bg-cyan-100 text-cyan-800 font-bold font-mono text-[9px]">{avgCutiKhususRate}%</span>
-              </div>
-              <p className="text-2xl font-black text-cyan-700 font-mono tabular-nums mt-0.5">
-                {totalHariCutiKhususAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalUserCutiKhusus} Pegawai Cuti Khusus
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center font-bold shrink-0">
-              <Calendar size={22} />
-            </div>
-          </div>
-
-          {/* CARD 7: PEGAWAI SAKIT */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Sakit</p>
-                <span className="badge badge-xs bg-teal-100 text-teal-700 font-bold font-mono text-[9px]">{avgSakitRate}%</span>
-              </div>
-              <p className="text-2xl font-black text-teal-600 font-mono tabular-nums mt-0.5">
-                {totalHariSakitAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalUserSakit} Pegawai Terplot Sakit
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold shrink-0">
-              <Stethoscope size={22} />
-            </div>
-          </div>
-
-          {/* CARD 8: PEGAWAI LIBUR */}
-          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pegawai Libur</p>
-              <p className="text-2xl font-black text-slate-700 font-mono tabular-nums mt-0.5">
-                {totalUserLibur} <span className="text-xs font-semibold text-slate-400 font-sans">User</span>
-              </p>
-              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
-                {totalHariLiburAll} Hari Plot Libur
-              </p>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold shrink-0">
-              <Coffee size={22} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* LAYER 3: KONTROL FILTER & PENCARIAN */}
+      {/* LAYER 2: KONTROL FILTER & PENCARIAN (Di atas KPI Card, seragam dengan Rekap Harian) */}
       <div className="rekap-filter bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1022,6 +836,241 @@ export default function RekapAbsensiPage() {
               placeholder="Urutkan Tingkat Kehadiran..."
               isClearable={true}
             />
+          </div>
+        </div>
+      </div>
+
+      {/* LAYER 3: KPI / SUMMARY RIBBON (4 Card Utama + 5 Card Status, seragam dengan Rekap Harian) */}
+      <div className="space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* CARD 1: TOTAL KARYAWAN */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Karyawan</p>
+              <p className="text-2xl font-black text-slate-800 font-mono tabular-nums mt-0.5">
+                {totalKaryawan} <span className="text-xs font-semibold text-slate-400 font-sans">Pegawai</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHadirAll} Hari Hadir Fisik
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0173b6] flex items-center justify-center font-bold shrink-0">
+              <Users size={22} />
+            </div>
+          </div>
+
+          {/* CARD 2: PERSENTASE KEHADIRAN ((Tepat + Telat + Cuti + Izin + Sakit) * 100 / (Hari Kerja - Libur)) */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rata-Rata Kehadiran</p>
+                <span className="badge badge-xs badge-success text-[9px] font-bold text-white">Rate</span>
+              </div>
+              <p className="text-2xl font-black text-emerald-600 font-mono tabular-nums mt-0.5">
+                {Math.min(Number(avgKehadiran), 100)}%
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalHadirPlusCutiIzinAll} / {totalPlottingAll} Hari Wajib
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+              <CalendarDays size={22} />
+            </div>
+          </div>
+
+          {/* CARD 3: PERBANDINGAN USER TEPAT WAKTU VS TERLAMBAT */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Tepat Waktu vs Telat
+              </p>
+              <Clock size={14} className="text-slate-400 shrink-0" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 my-1.5 items-center">
+              <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-base font-black text-emerald-600 font-mono tabular-nums leading-none">
+                    {totalUserTepatWaktu}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase text-emerald-700">User</span>
+                </div>
+                <p className="text-[10px] font-mono tabular-nums text-emerald-700/80 font-semibold mt-0.5 truncate">
+                  {totalTepatWaktuAll}x Tepat
+                </p>
+              </div>
+
+              <div className="bg-amber-50/70 border border-amber-200/60 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-base font-black text-amber-600 font-mono tabular-nums leading-none">
+                    {totalUserTelat}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase text-amber-700">User</span>
+                </div>
+                <p className="text-[10px] font-mono tabular-nums text-amber-700/80 font-semibold mt-0.5 truncate">
+                  {totalTelat}x Telat
+                </p>
+              </div>
+            </div>
+
+            {/* Mini Bar Pembanding Tepat Waktu vs Terlambat */}
+            <div className="space-y-1">
+              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
+                <div
+                  style={{ width: `${tepatWaktuPct}%` }}
+                  className="bg-emerald-500 h-full transition-all duration-500"
+                  title={`Tepat Waktu: ${tepatWaktuPct}%`}
+                />
+                <div
+                  style={{ width: `${telatPct}%` }}
+                  className="bg-amber-400 h-full transition-all duration-500"
+                  title={`Terlambat: ${telatPct}%`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* CARD 4: TOTAL ALPHA */}
+          <div className="rekap-kpi-card bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Alpha</p>
+              <p className="text-2xl font-black text-rose-600 font-mono tabular-nums mt-0.5">
+                {totalAlpha} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserAlpha} Pegawai Alpha
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
+              <AlertTriangle size={22} />
+            </div>
+          </div>
+        </div>
+
+        {/* BARIS 2: 5 CARD STATUS (Seragam dengan Rekap Harian — 4 card status dapat diklik) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          {/* CARD 5: CUTI TAHUNAN */}
+          <button
+            type="button"
+            onClick={() => {
+              setStatusModalSearch("");
+              setStatusModalKey("cuti");
+            }}
+            className="rekap-kpi-card text-left w-full bg-white border border-slate-200/90 hover:border-indigo-300 hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.99] rounded-2xl p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer"
+            title="Klik untuk melihat daftar pegawai Cuti Tahunan"
+          >
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuti Tahunan</p>
+                <span className="badge badge-xs bg-indigo-100 text-indigo-700 font-bold font-mono text-[9px]">{avgCutiRate}%</span>
+              </div>
+              <p className="text-xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">
+                {totalHariCutiAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserCuti} Pegawai
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
+              <Palmtree size={20} />
+            </div>
+          </button>
+
+          {/* CARD 6: CUTI KHUSUS */}
+          <button
+            type="button"
+            onClick={() => {
+              setStatusModalSearch("");
+              setStatusModalKey("cuti_khusus");
+            }}
+            className="rekap-kpi-card text-left w-full bg-white border border-cyan-200/90 hover:border-cyan-400 hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.99] rounded-2xl p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer"
+            title="Klik untuk melihat daftar pegawai Cuti Khusus"
+          >
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">Cuti Khusus</p>
+                <span className="badge badge-xs bg-cyan-100 text-cyan-800 font-bold font-mono text-[9px]">{avgCutiKhususRate}%</span>
+              </div>
+              <p className="text-xl font-black text-cyan-700 font-mono tabular-nums mt-0.5">
+                {totalHariCutiKhususAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserCutiKhusus} Pegawai
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center font-bold shrink-0">
+              <Calendar size={20} />
+            </div>
+          </button>
+
+          {/* CARD 7: IZIN */}
+          <button
+            type="button"
+            onClick={() => {
+              setStatusModalSearch("");
+              setStatusModalKey("izin");
+            }}
+            className="rekap-kpi-card text-left w-full bg-white border border-slate-200/90 hover:border-sky-300 hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.99] rounded-2xl p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer"
+            title="Klik untuk melihat daftar pegawai Izin"
+          >
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Izin</p>
+                <span className="badge badge-xs bg-sky-100 text-sky-700 font-bold font-mono text-[9px]">{avgIzinRate}%</span>
+              </div>
+              <p className="text-xl font-black text-sky-600 font-mono tabular-nums mt-0.5">
+                {totalHariIzinAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserIzin} Pegawai
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold shrink-0">
+              <Users size={20} />
+            </div>
+          </button>
+
+          {/* CARD 8: SAKIT */}
+          <button
+            type="button"
+            onClick={() => {
+              setStatusModalSearch("");
+              setStatusModalKey("sakit");
+            }}
+            className="rekap-kpi-card text-left w-full bg-white border border-slate-200/90 hover:border-teal-300 hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.99] rounded-2xl p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer"
+            title="Klik untuk melihat daftar pegawai Sakit"
+          >
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sakit</p>
+                <span className="badge badge-xs bg-teal-100 text-teal-700 font-bold font-mono text-[9px]">{avgSakitRate}%</span>
+              </div>
+              <p className="text-xl font-black text-teal-600 font-mono tabular-nums mt-0.5">
+                {totalHariSakitAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserSakit} Pegawai
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold shrink-0">
+              <Stethoscope size={20} />
+            </div>
+          </button>
+
+          {/* CARD 9: LIBUR / OFF */}
+          <div className="rekap-kpi-card col-span-2 sm:col-span-1 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Libur / Off</p>
+              <p className="text-xl font-black text-slate-700 font-mono tabular-nums mt-0.5">
+                {totalHariLiburAll} <span className="text-xs font-semibold text-slate-400 font-sans">Hari</span>
+              </p>
+              <p className="text-[10px] font-mono tabular-nums text-slate-400 font-semibold mt-0.5">
+                {totalUserLibur} Pegawai
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold shrink-0">
+              <Coffee size={20} />
+            </div>
           </div>
         </div>
       </div>
@@ -1626,6 +1675,200 @@ export default function RekapAbsensiPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL DAFTAR PEGAWAI BERDASARKAN CARD STATUS (Cuti Tahunan, Cuti Khusus, Izin, Sakit) */}
+      {statusModalKey && (() => {
+        const metaMap: Record<
+          "cuti" | "cuti_khusus" | "izin" | "sakit",
+          { title: string; chipClass: string; badgeClass: string }
+        > = {
+          cuti: {
+            title: "Cuti Tahunan",
+            chipClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+            badgeClass: "bg-indigo-100 text-indigo-700 border-indigo-200",
+          },
+          cuti_khusus: {
+            title: "Cuti Khusus",
+            chipClass: "bg-cyan-50 text-cyan-700 border-cyan-200",
+            badgeClass: "bg-cyan-100 text-cyan-800 border-cyan-200",
+          },
+          izin: {
+            title: "Izin",
+            chipClass: "bg-sky-50 text-sky-700 border-sky-200",
+            badgeClass: "bg-sky-100 text-sky-700 border-sky-200",
+          },
+          sakit: {
+            title: "Sakit",
+            chipClass: "bg-teal-50 text-teal-700 border-teal-200",
+            badgeClass: "bg-teal-100 text-teal-700 border-teal-200",
+          },
+        };
+        const meta = metaMap[statusModalKey];
+        const queryLower = statusModalSearch.trim().toLowerCase();
+
+        const rows = data
+          .map((kar) => {
+            const matchedDates = dates.filter(
+              (d) => kar.harian?.[d]?.status === statusModalKey
+            );
+            return { kar, matchedDates };
+          })
+          .filter((item) => item.matchedDates.length > 0)
+          .filter(
+            (item) =>
+              !queryLower ||
+              item.kar.nama.toLowerCase().includes(queryLower) ||
+              item.kar.jabatan.toLowerCase().includes(queryLower)
+          )
+          .sort((a, b) => b.matchedDates.length - a.matchedDates.length);
+
+        const totalMatchedDays = rows.reduce(
+          (sum, item) => sum + item.matchedDates.length,
+          0
+        );
+
+        const periodLabel =
+          startDateObj && endDateObj
+            ? `${startDateObj.toLocaleDateString("id-ID", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })} s/d ${endDateObj.toLocaleDateString("id-ID", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}`
+            : "-";
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+              <div className="sticky top-0 bg-[#05445e] text-white px-6 py-4 flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold leading-snug">
+                    Daftar Pegawai {meta.title}
+                  </h3>
+                  <p className="text-xs text-sky-100 mt-0.5 font-mono tabular-nums">
+                    Periode: {periodLabel} • {rows.length} Pegawai • {totalMatchedDays} Hari
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusModalKey(null)}
+                  className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="px-6 py-3.5 border-b border-slate-100 bg-slate-50/70">
+                <div className="relative">
+                  <Search
+                    size={15}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={statusModalSearch}
+                    onChange={(e) => setStatusModalSearch(e.target.value)}
+                    placeholder="Cari nama atau jabatan pegawai..."
+                    className="w-full h-[38px] pl-9 pr-8 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0173b6]/20 focus:border-[#0173b6]"
+                  />
+                  {statusModalSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setStatusModalSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-y-auto flex-1">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 sticky top-0">
+                    <tr>
+                      <th className="py-3 px-5">Pegawai</th>
+                      <th className="py-3 px-4 text-center w-24">Total</th>
+                      <th className="py-3 px-5">Tanggal Terdata</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map(({ kar, matchedDates }) => (
+                      <tr
+                        key={kar.id}
+                        className="hover:bg-slate-50/80 transition-colors"
+                      >
+                        <td className="py-3 px-5 align-top">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatusModalKey(null);
+                              setSelectedUserDetail(kar);
+                            }}
+                            className="text-left group cursor-pointer"
+                          >
+                            <p className="font-bold text-slate-900 group-hover:text-[#0173b6] transition-colors">
+                              {kar.nama}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {kar.jabatan}
+                            </p>
+                          </button>
+                        </td>
+                        <td className="py-3 px-4 text-center align-top">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold font-mono tabular-nums ${meta.badgeClass}`}
+                          >
+                            {matchedDates.length} hr
+                          </span>
+                        </td>
+                        <td className="py-3 px-5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {matchedDates.map((d) => {
+                              const formatted = new Date(`${d}T00:00:00`).toLocaleDateString(
+                                "id-ID",
+                                { day: "2-digit", month: "short" }
+                              );
+                              return (
+                                <span
+                                  key={d}
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-semibold font-mono tabular-nums ${meta.chipClass}`}
+                                >
+                                  {formatted}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={3} className="py-12 text-center text-slate-400">
+                          Tidak ada pegawai dengan status {meta.title} pada periode ini.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setStatusModalKey(null)}
+                  className="btn btn-sm bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 rounded-xl px-5 font-bold text-xs"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
