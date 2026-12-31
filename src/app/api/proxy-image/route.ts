@@ -66,6 +66,7 @@ export async function GET(req: NextRequest) {
             "User-Agent": "Alice-Image-Proxy/1.0",
           },
           cache: "no-store",
+          signal: AbortSignal.timeout(8000),
         });
         if (res.ok) {
           response = res;
@@ -74,20 +75,29 @@ export async function GET(req: NextRequest) {
         response = res;
       } catch (err) {
         lastError = err;
+        console.error("Proxy Image Candidate Failed:", candidateUrl, err);
       }
     }
 
     if (!response) {
       console.error("Proxy Image Fetch Failed:", lastError);
       return NextResponse.json(
-        { message: "Gagal terhubung ke storage server." },
+        {
+          message: "Gagal terhubung ke storage server.",
+          attempted: candidateUrls,
+          detail: lastError instanceof Error ? lastError.message : String(lastError),
+        },
         { status: 502 }
       );
     }
 
     if (!response.ok) {
       return NextResponse.json(
-        { message: "Gagal mengambil gambar dari storage server." },
+        {
+          message: "Gagal mengambil gambar dari storage server.",
+          status: response.status,
+          attempted: candidateUrls,
+        },
         { status: response.status }
       );
     }

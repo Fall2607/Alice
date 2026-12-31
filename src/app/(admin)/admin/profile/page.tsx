@@ -607,13 +607,16 @@ export default function ProfilePage() {
         <div className="px-6 sm:px-8 pb-6 pt-3 flex flex-col lg:flex-row lg:items-end justify-between gap-5 relative">
           <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 -mt-16 sm:-mt-20 text-center sm:text-left">
             <div className="relative h-28 w-28 sm:h-32 sm:w-32 rounded-[26px] border-[6px] border-white bg-white shadow-2xl overflow-hidden shrink-0">
-              <Image
+              <img
                 src={profileImg}
                 alt={profile.nama_lengkap}
-                width={140}
-                height={140}
+                onError={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  if (!img.src.endsWith(defaultProfileImg)) {
+                    img.src = defaultProfileImg;
+                  }
+                }}
                 className="h-full w-full object-cover"
-                unoptimized
               />
             </div>
 
@@ -887,13 +890,16 @@ export default function ProfilePage() {
 
                   <div className="relative inline-block my-1">
                     <div className="w-28 h-28 rounded-2xl border-4 border-slate-100 shadow-lg overflow-hidden mx-auto bg-slate-100">
-                      <Image
+                      <img
                         src={profileImg}
                         alt={profile.nama_lengkap}
-                        width={112}
-                        height={112}
+                        onError={(e) => {
+                          const img = e.currentTarget as HTMLImageElement;
+                          if (!img.src.endsWith(defaultProfileImg)) {
+                            img.src = defaultProfileImg;
+                          }
+                        }}
                         className="w-full h-full object-cover"
-                        unoptimized
                       />
                     </div>
                     <div className="absolute -bottom-2 -right-2 p-1.5 bg-primary text-white rounded-xl shadow-md">
