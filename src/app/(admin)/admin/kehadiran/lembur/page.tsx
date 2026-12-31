@@ -7,7 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   Clock,
-  FileSpreadsheet,
+  Download,
   Filter,
   Loader2,
   Search,
@@ -18,6 +18,7 @@ import {
 import ExcelJS from "exceljs";
 import Swal from "sweetalert2";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
+import { AdminButton } from "@/app/components/admin/AdminButton";
 import { showErrorToast, showSuccessToast } from "@/app/components/admin/Alert";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
 
@@ -332,15 +333,16 @@ export default function ApprovalRekapLemburPage() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <AdminButton
+          variant="primary"
+          size="md"
+          icon={<Download size={15} />}
           onClick={handleExportExcel}
           disabled={filteredRecords.length === 0}
-          className="btn min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white border-0 rounded-xl text-xs font-bold gap-2 self-start lg:self-center active:scale-95 transition-all"
+          className="self-start lg:self-center"
         >
-          <FileSpreadsheet size={16} />
-          <span>Export Excel Rekap</span>
-        </button>
+          <span>Export Excel</span>
+        </AdminButton>
       </div>
 
       {/* Ringkasan Statistik */}

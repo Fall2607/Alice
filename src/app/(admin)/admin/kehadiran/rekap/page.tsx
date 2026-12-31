@@ -35,6 +35,11 @@ if (typeof window !== "undefined") {
 }
 
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
+import {
+  AdminButton,
+  CutOffPresetButtons,
+  SegmentedToggle,
+} from "@/app/components/admin/AdminButton";
 import { showSuccessToast, showErrorToast, showInfoToast } from "@/app/components/admin/Alert";
 
 interface KaryawanRekap {
@@ -686,44 +691,36 @@ export default function RekapAbsensiPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* DaisyUI Join: Table vs Heatmap Switcher */}
-          <div className="join border border-slate-200 bg-white shadow-2xs rounded-xl p-0.5">
-            <button
-              onClick={() => setViewType("table")}
-              className={`join-item btn btn-sm border-0 font-bold text-xs gap-1.5 transition-all ${viewType === "table"
-                  ? "bg-[#0173b6] text-white hover:bg-[#005f98] shadow-xs"
-                  : "bg-transparent text-slate-500 hover:text-slate-800"
-                }`}
-            >
-              <TableProperties size={15} />
-              <span>Tabel Ringkas</span>
-            </button>
-            <button
-              onClick={() => setViewType("heatmap")}
-              className={`join-item btn btn-sm border-0 font-bold text-xs gap-1.5 transition-all ${viewType === "heatmap"
-                  ? "bg-[#0173b6] text-white hover:bg-[#005f98] shadow-xs"
-                  : "bg-transparent text-slate-500 hover:text-slate-800"
-                }`}
-            >
-              <Grid size={15} />
-              <span>Heatmap Matriks</span>
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Segmented Toggle: tepat h-[40px], sejajar sempurna dengan tombol Export Excel */}
+          <SegmentedToggle
+            value={viewType}
+            onChange={setViewType}
+            options={[
+              {
+                value: "table",
+                label: "Tabel Ringkas",
+                icon: <TableProperties size={15} />,
+              },
+              {
+                value: "heatmap",
+                label: "Heatmap Matriks",
+                icon: <Grid size={15} />,
+              },
+            ]}
+          />
 
-          {/* Export Button (Seragam dengan Rekap Harian) */}
-          <button
+          {/* Export Button: tepat h-[40px] */}
+          <AdminButton
+            variant="primary"
+            size="md"
+            icon={<Download size={15} />}
+            isLoading={isExporting}
+            disabled={isLoading || filteredData.length === 0}
             onClick={handleExport}
-            disabled={isExporting || isLoading || filteredData.length === 0}
-            className="btn btn-sm min-h-[42px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 disabled:bg-slate-200 disabled:text-slate-400 gap-2"
           >
-            {isExporting ? (
-              <Loader2 size={15} className="animate-spin" />
-            ) : (
-              <Download size={15} />
-            )}
             <span>Export Excel</span>
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -739,41 +736,14 @@ export default function RekapAbsensiPage() {
             </span>
           </div>
 
-          {/* Quick preset buttons (Seluruhnya berbasis Cut-Off 26–25) */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={applyPresetCurrentMonth}
-              className={`btn btn-xs text-[11px] font-bold rounded-lg px-3 transition-all ${
-                isCurrentPresetActive
-                  ? "bg-[#0173b6] text-white hover:bg-[#005f98] border-0 shadow-2xs"
-                  : "btn-ghost text-slate-600 hover:text-[#0173b6] hover:bg-blue-50"
-              }`}
-            >
-              Bulan Berjalan (26–25)
-            </button>
-            <button
-              type="button"
-              onClick={applyPresetPreviousMonth}
-              className={`btn btn-xs text-[11px] font-bold rounded-lg px-3 transition-all ${
-                isPreviousPresetActive
-                  ? "bg-[#0173b6] text-white hover:bg-[#005f98] border-0 shadow-2xs"
-                  : "btn-ghost text-slate-600 hover:text-[#0173b6] hover:bg-blue-50"
-              }`}
-            >
-              Bulan Lalu (26–25)
-            </button>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={handleResetFilter}
-                className="btn btn-xs btn-ghost text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded-lg px-2 gap-1 ml-1"
-              >
-                <RotateCcw size={12} />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
+          <CutOffPresetButtons
+            isCurrentActive={isCurrentPresetActive}
+            isPreviousActive={isPreviousPresetActive}
+            onSelectCurrent={applyPresetCurrentMonth}
+            onSelectPrevious={applyPresetPreviousMonth}
+            showReset={hasActiveFilters}
+            onReset={handleResetFilter}
+          />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">

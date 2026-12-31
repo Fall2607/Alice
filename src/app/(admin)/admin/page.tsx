@@ -698,34 +698,34 @@ export default function DashboardAdminPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Month selector widget */}
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200/90 shadow-2xs">
-            <CalendarIcon size={16} className="text-[#0173b6]" />
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Month selector widget — tepat h-[38px], sejajar dengan tombol aksi */}
+          <div className="inline-flex items-center h-[38px] gap-2 bg-white px-3.5 rounded-xl border border-slate-200/90 shadow-2xs">
+            <CalendarIcon size={15} className="text-[#0173b6] shrink-0" />
             <span className="text-[11px] font-bold uppercase text-slate-400">Periode:</span>
             <input
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="bg-transparent border-none text-xs font-bold text-slate-800 font-mono outline-none cursor-pointer"
+              className="bg-transparent border-none text-xs font-bold text-slate-800 font-mono tabular-nums outline-none cursor-pointer"
             />
           </div>
 
-          {/* Action button header: Staf -> Presensi Mandiri, Leader/HC -> Plotting Shift */}
+          {/* Action button header: tepat h-[38px], seragam dengan AdminButton md */}
           {isStaff ? (
             <Link
               href="/admin/my-activity"
-              className="btn btn-sm min-h-[38px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 text-xs uppercase tracking-wider gap-1.5"
+              className="inline-flex items-center justify-center h-[38px] px-4 rounded-xl bg-[#0173b6] hover:bg-[#005f98] text-white font-bold text-xs gap-2 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
             >
-              <Camera size={15} />
+              <Camera size={15} className="shrink-0" />
               <span>Presensi Mandiri</span>
             </Link>
           ) : (
             <Link
               href="/admin/jadwal-kerja/plotting"
-              className="btn btn-sm min-h-[38px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 text-xs uppercase tracking-wider gap-1.5"
+              className="inline-flex items-center justify-center h-[38px] px-4 rounded-xl bg-[#0173b6] hover:bg-[#005f98] text-white font-bold text-xs gap-2 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
             >
-              <CalendarDays size={15} />
+              <CalendarDays size={15} className="shrink-0" />
               <span>Plotting Shift</span>
             </Link>
           )}
@@ -971,41 +971,46 @@ export default function DashboardAdminPage() {
         </div>
       )}
 
-      {/* LAYER 3: KONTROL TAB & PERIODE CUT-OFF */}
+      {/* LAYER 3: KONTROL TAB & PERIODE CUT-OFF (Seragam h-[38px] seamless) */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs">
-        {/* Solid Segmented Switcher */}
-        <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80 gap-1">
+        <div className="inline-flex flex-wrap sm:flex-nowrap items-stretch min-h-[38px] rounded-xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden divide-x divide-slate-200/90">
           <button
+            type="button"
             onClick={() => setActiveTab("OVERVIEW")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${activeTab === "OVERVIEW"
-                ? "bg-[#0173b6] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-              }`}
+            className={`inline-flex items-center justify-center h-[38px] px-4 text-xs font-bold gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+              activeTab === "OVERVIEW"
+                ? "bg-[#0173b6] text-white"
+                : "bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+            }`}
           >
-            <Activity size={14} />
+            <Activity size={15} className="shrink-0" />
             <span>{isStaff ? "Aktivitas Kerja Mandiri" : "Ringkasan Utama"}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("SCHEDULE")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${activeTab === "SCHEDULE"
-                ? "bg-[#0173b6] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-              }`}
+            className={`inline-flex items-center justify-center h-[38px] px-4 text-xs font-bold gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+              activeTab === "SCHEDULE"
+                ? "bg-[#0173b6] text-white"
+                : "bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+            }`}
           >
-            <CalendarDays size={14} />
+            <CalendarDays size={15} className="shrink-0" />
             <span>Jadwal Dinas Saya</span>
           </button>
 
           {!isStaff && (
             <button
+              type="button"
               onClick={() => setActiveTab("ALERTS")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${activeTab === "ALERTS"
-                  ? "bg-[#0173b6] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-                }`}
+              className={`inline-flex items-center justify-center h-[38px] px-4 text-xs font-bold gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === "ALERTS"
+                  ? "bg-[#0173b6] text-white"
+                  : "bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+              }`}
             >
-              <AlertTriangle size={14} />
+              <AlertTriangle size={15} className="shrink-0" />
               <span>Peringatan &amp; Kontrak</span>
               {!isLoadingKontrak && kontrakAlerts.length > 0 && (
                 <span
@@ -1022,8 +1027,8 @@ export default function DashboardAdminPage() {
           )}
         </div>
 
-        {/* Cut-off info badge */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200/90 rounded-xl text-xs text-slate-600">
+        {/* Cut-off info badge — tepat h-[38px], sejajar dengan tab */}
+        <div className="inline-flex items-center h-[38px] gap-2 px-3.5 bg-slate-50 border border-slate-200/90 rounded-xl text-xs text-slate-600">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Cut-Off:
           </span>

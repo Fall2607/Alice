@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
-  RotateCcw,
 } from "lucide-react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -26,6 +25,10 @@ import {
 } from "@/app/lib/faceRecognition";
 import { usePreExtractedFace } from "@/app/lib/usePreExtractedFace";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
+import {
+  AdminButton,
+  CutOffPresetButtons,
+} from "@/app/components/admin/AdminButton";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -474,22 +477,41 @@ export default function AbsensiTab({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isFilterActive && (
-              <button
-                onClick={handleResetFilter}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:text-primary-dark transition-colors"
-              >
-                <RotateCcw size={13} />
-                <span>Reset Bulan</span>
-              </button>
-            )}
+          <div className="w-full sm:w-auto shrink-0">
+            <CutOffPresetButtons
+              isCurrentActive={
+                selectedMonth === currentDate.getMonth() + 1 &&
+                selectedYear === currentDate.getFullYear()
+              }
+              isPreviousActive={(() => {
+                const prev = new Date(currentDate);
+                prev.setMonth(prev.getMonth() - 1);
+                return (
+                  selectedMonth === prev.getMonth() + 1 &&
+                  selectedYear === prev.getFullYear()
+                );
+              })()}
+              onSelectCurrent={() => {
+                const now = new Date();
+                setSelectedMonth(now.getMonth() + 1);
+                setSelectedYear(now.getFullYear());
+              }}
+              onSelectPrevious={() => {
+                const now = new Date();
+                now.setMonth(now.getMonth() - 1);
+                setSelectedMonth(now.getMonth() + 1);
+                setSelectedYear(now.getFullYear());
+              }}
+              showReset={isFilterActive}
+              onReset={handleResetFilter}
+              className="grid grid-cols-2 sm:w-[304px] gap-2"
+            />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_304px] gap-3 items-end">
           {/* Kolom 1: Pilih Bulan */}
-          <div>
+          <div className="min-w-0">
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
               Pilih Bulan
             </label>
@@ -505,7 +527,7 @@ export default function AbsensiTab({
           </div>
 
           {/* Kolom 2: Pilih Tahun */}
-          <div>
+          <div className="min-w-0">
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
               Pilih Tahun
             </label>
@@ -520,57 +542,16 @@ export default function AbsensiTab({
             />
           </div>
 
-          {/* Kolom 3: Shortcut Bulan Cepat */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-              Periode Cepat
-            </label>
-            <div className="grid grid-cols-2 gap-1.5 h-[38px]">
-              <button
-                type="button"
-                onClick={() => {
-                  const now = new Date();
-                  setSelectedMonth(now.getMonth() + 1);
-                  setSelectedYear(now.getFullYear());
-                }}
-                className={`w-full h-full rounded-xl text-xs font-bold transition-all border flex items-center justify-center ${
-                  selectedMonth === currentDate.getMonth() + 1 &&
-                  selectedYear === currentDate.getFullYear()
-                    ? "bg-primary text-white border-primary shadow-xs"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                Bulan Berjalan
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const now = new Date();
-                  now.setMonth(now.getMonth() - 1);
-                  setSelectedMonth(now.getMonth() + 1);
-                  setSelectedYear(now.getFullYear());
-                }}
-                className="w-full h-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all flex items-center justify-center"
-              >
-                Bulan Lalu
-              </button>
-            </div>
-          </div>
-
-          {/* Kolom 4: Tombol Absen Sekarang Full di Ujung Kanan */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block mb-1">
-              Presensi Mandiri
-            </label>
-            <button
-              type="button"
-              onClick={() => setIsLiveAbsenOpen(true)}
-              className="w-full h-[38px] inline-flex items-center justify-center gap-2 px-4 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-xs active:scale-[0.98]"
-            >
-              <ScanFace size={18} className="shrink-0" />
-              <span className="whitespace-nowrap">Absen Sekarang</span>
-            </button>
-          </div>
+          {/* Kolom 3: Lebar tepat 272px, sejajar lurus dengan Bulan Berjalan + Bulan Lalu */}
+          <AdminButton
+            variant="success"
+            size="md"
+            icon={<ScanFace size={15} />}
+            onClick={() => setIsLiveAbsenOpen(true)}
+            className="w-full sm:col-span-2 lg:col-span-1"
+          >
+            <span>Absen Sekarang</span>
+          </AdminButton>
         </div>
       </div>
 

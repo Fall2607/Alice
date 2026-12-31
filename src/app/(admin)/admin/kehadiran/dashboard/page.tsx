@@ -26,6 +26,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
+import { AdminButton } from "@/app/components/admin/AdminButton";
 
 type FormOption = { value: string; label: string };
 
@@ -237,21 +238,21 @@ export default function DashboardAbsensiPage() {
         </div>
 
         <div className="flex items-center gap-2.5 w-full md:w-auto">
-          <button
-            type="button"
+          <AdminButton
+            variant="secondary"
+            size="md"
+            icon={<RotateCcw size={15} className={isLoading ? "animate-spin" : ""} />}
             onClick={fetchStats}
-            className="btn btn-sm btn-outline border-slate-200 hover:bg-slate-100 text-slate-700 font-bold rounded-xl gap-2 active:scale-[0.98] transition-all"
             title="Segarkan Data Presensi"
           >
-            <RotateCcw size={14} className={isLoading ? "animate-spin" : ""} />
             <span>Segarkan</span>
-          </button>
+          </AdminButton>
           <Link
             href="/admin/kehadiran/rekap"
-            className="btn btn-sm bg-[#0173b6] hover:bg-[#05445e] text-white font-bold rounded-xl gap-2 active:scale-[0.98] transition-all shadow-xs"
+            className="inline-flex items-center justify-center h-[38px] px-4 rounded-xl bg-[#0173b6] hover:bg-[#005f98] text-white font-bold text-xs gap-2 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <span>Rekapitulasi Bulanan</span>
-            <ArrowRight size={14} />
+            <ArrowRight size={15} className="shrink-0" />
           </Link>
         </div>
       </div>

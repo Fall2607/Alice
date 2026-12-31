@@ -479,7 +479,29 @@ Seluruh halaman yang menampilkan metrik kehadiran (**Dashboard Awal Login `/admi
 
 ---
 
-## 14. Checklist Verifikasi Sebelum Menyelesaikan Halaman
+## 14. Standar Baku Button, Ikon, Ukuran & Warna (`AdminButton.tsx`)
+
+Untuk mencegah perbedaan tinggi, warna acak, dan ketidakkonsistenan ikon antar halaman, seluruh tombol di panel admin wajib menggunakan komponen terpusat di `src/app/components/admin/AdminButton.tsx`:
+
+1. **Skala Ukuran Baku (Wajib Sejajar dalam 1 Baris)**:
+   - `sm` (`h-[34px] px-3 text-[11px] rounded-xl`, ikon `13px`) — tombol ringkas di dalam baris tabel atau badge aksi.
+   - `md` (`h-[38px] px-4 text-xs rounded-xl`, ikon `15px`) — **standar utama** untuk seluruh toolbar, input filter, `SearchableSelect`, `DatePicker`, **`Export Excel`**, **`CutOffPresetButtons`**, **`Absen Sekarang`**, dan **`SegmentedToggle`** (`h-[38px]` full-height seamless tanpa bingkai dalam).
+   - `lg` (`h-[44px] px-5 text-xs rounded-xl`, ikon `16px`) — CTA utama di header halaman / footer modal & mobile touch target.
+2. **5 Varian Warna Baku**:
+   - `primary` (`#0173b6` Avisena Blue) — aksi utama (`Export Excel`, `Tambah`, `Simpan`, tab aktif).
+   - `success` (`emerald-600`) — aksi positif khusus presensi/persetujuan (`Absen Sekarang`, `Setujui`).
+   - `secondary` (putih border `slate-200`) — aksi netral (`Batal`, `Hari Ini` non-aktif, preset non-aktif).
+   - `ghost` (transparan hover `slate-100`) — tombol ikon aksi tabel, tombol `Reset` ringan.
+   - `danger` (`rose-600`) — khusus aksi destruktif (`Hapus`, `Tolak`).
+3. **Standar Ikon pada Button**:
+   - Semua tombol toolbar, header, dan preset periode **wajib menyertakan ikon Lucide** dengan ukuran konsisten (`sm: 13–14px`, `md: 15px`, `lg: 16px`).
+   - Gunakan `isLoading` pada `AdminButton` agar ikon otomatis berubah menjadi spinner `Loader2` saat proses async.
+4. **Standar Label Preset Periode (`CutOffPresetButtons`)**:
+   - Gunakan penulisan ringkas dan seragam di seluruh modul: **`Bulan Berjalan`** dan **`Bulan Lalu`** dengan ikon `Calendar` (`15px`). Informasi rentang cut-off `26–25` cukup ditampilkan pada badge kecil di samping judul filter.
+
+---
+
+## 15. Checklist Verifikasi Sebelum Menyelesaikan Halaman
 
 - [ ] Header menggunakan Tag Kategori, Judul H1 `text-primary-dark`, dan Tombol Tambah `rounded-xl min-h-[44px]`.
 - [ ] Kontainer Filter menggunakan `rounded-2xl border-slate-200/80` dengan reset filter `RotateCcw`.
@@ -487,6 +509,7 @@ Seluruh halaman yang menampilkan metrik kehadiran (**Dashboard Awal Login `/admi
 - [ ] Header tabel menggunakan `bg-primary-dark` (`#05445e`) dengan teks putih uppercase tracking-wider.
 - [ ] Avatar menggunakan inisial kotak bulat `rounded-xl bg-blue-50 border-blue-200/60`.
 - [ ] Semua NIP, NIK, tanggal, sisa hari, dan skor menggunakan `font-mono tabular-nums`.
+- [ ] Tombol aksi, switcher view (`SegmentedToggle`), dan preset cut-off (`CutOffPresetButtons`) menggunakan `src/app/components/admin/AdminButton.tsx` dengan tinggi rata dan ikon konsisten.
 - [ ] Pagination terintegrasi rapi di dalam kontainer tabel bagian bawah.
 - [ ] Bebas dari komentar robotik sintaks dan AI buzzwords (*seamless, elevate, leverage, robust*).
 - [ ] Lulus uji kompilasi TypeScript (`npx tsc --noEmit` exit code 0).

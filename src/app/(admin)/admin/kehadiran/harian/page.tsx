@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import SearchableSelect from "@/app/components/admin/SearchableSelect";
+import { AdminButton } from "@/app/components/admin/AdminButton";
 import { showErrorToast, showSuccessToast } from "@/app/components/admin/Alert";
 import type {
   DailyEmployeeEntry,
@@ -514,15 +515,16 @@ export default function RekapHarianPage() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <AdminButton
+          variant="primary"
+          size="md"
+          icon={<Download size={15} />}
           onClick={handleExportExcel}
           disabled={isLoading || !data || data.rows.length === 0}
-          className="btn btn-sm min-h-[42px] bg-[#0173b6] hover:bg-[#005f98] text-white font-bold px-4 rounded-xl shadow-xs transition-all active:scale-[0.98] border-0 disabled:bg-slate-200 disabled:text-slate-400 gap-2 self-start md:self-center"
+          className="self-start md:self-center"
         >
-          <Download size={15} />
           <span>Export Excel</span>
-        </button>
+        </AdminButton>
       </div>
 
       {/* LAYER 2: FILTER TANGGAL & PENCARIAN UNIT */}
@@ -556,13 +558,14 @@ export default function RekapHarianPage() {
             </button>
           </div>
 
-          <button
-            type="button"
+          <AdminButton
+            variant={selectedDate === getTodayJakartaYmd() ? "primary" : "secondary"}
+            size="md"
+            icon={<Calendar size={14} />}
             onClick={() => setSelectedDate(getTodayJakartaYmd())}
-            className="btn btn-sm min-h-[40px] btn-outline border-sky-200 text-[#0173b6] hover:bg-sky-50 rounded-xl font-bold text-xs"
           >
-            Hari Ini
-          </button>
+            <span>Hari Ini</span>
+          </AdminButton>
 
           <span className="text-xs font-bold text-slate-600 px-1 hidden sm:inline">
             {formatTanggalIndonesia(selectedDate)}
