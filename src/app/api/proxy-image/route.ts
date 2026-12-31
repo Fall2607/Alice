@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
           attempted: candidateUrls,
           detail: lastError instanceof Error ? lastError.message : String(lastError),
         },
-        { status: 502 }
+        { status: 500 }
       );
     }
 

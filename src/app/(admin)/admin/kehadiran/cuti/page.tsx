@@ -32,6 +32,7 @@ import gsap from "gsap";
 import { getSafeImageUrl } from "@/app/utils/imageUrl";
 import HcAdjustCutiModal, { type EditingDirectCuti } from "./components/HcAdjustCutiModal";
 import { groupByCutiPeriod } from "@/app/lib/cutiPeriodUtils";
+import { isCutiKhususType } from "@/app/lib/cutiConstants";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(useGSAP);
@@ -195,25 +196,49 @@ export default function ApprovalCutiPage() {
   const [isModalHistoryOpen, setIsModalHistoryOpen] = useState(false);
   const [selectedKaryawan, setSelectedKaryawan] = useState<KaryawanCuti | null>(null);
   const [historyLeaves, setHistoryLeaves] = useState<CutiRecord[]>([]);
+  const [historySickLeaves, setHistorySickLeaves] = useState<SuratSakitRecord[]>([]);
   const [historyAdjustLogs, setHistoryAdjustLogs] = useState<HcAdjustLogItem[]>([]);
+  const [historyModalTab, setHistoryModalTab] = useState<"CUTI" | "CUTI_KHUSUS" | "SAKIT">("CUTI");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [openHistoryPeriodKey, setOpenHistoryPeriodKey] = useState<string | null>(null);
 
+  const historyCutiTahunan = useMemo(
+    () => historyLeaves.filter((c) => !isCutiKhususType(c.jenis_cuti)),
+    [historyLeaves]
+  );
+
+  const historyCutiKhusus = useMemo(
+    () => historyLeaves.filter((c) => isCutiKhususType(c.jenis_cuti)),
+    [historyLeaves]
+  );
+
   const historyPeriodGroups = useMemo(() => {
+    const activeLeaves =
+      historyModalTab === "CUTI_KHUSUS" ? historyCutiKhusus : historyCutiTahunan;
     return groupByCutiPeriod<CutiRecord>({
       employee: selectedKaryawan,
-      leaves: historyLeaves,
+      leaves: activeLeaves,
       getLeaveDate: (c) => c.tanggal_mulai || c.tanggal_pengajuan,
     });
-  }, [selectedKaryawan, historyLeaves]);
+  }, [selectedKaryawan, historyModalTab, historyCutiTahunan, historyCutiKhusus]);
+
+  const historySickPeriodGroups = useMemo(() => {
+    return groupByCutiPeriod<SuratSakitRecord>({
+      employee: selectedKaryawan,
+      leaves: historySickLeaves,
+      getLeaveDate: (s) => s.tanggal_mulai || s.tanggal_pengajuan,
+    });
+  }, [selectedKaryawan, historySickLeaves]);
 
   useEffect(() => {
-    if (historyPeriodGroups.length > 0) {
-      setOpenHistoryPeriodKey(historyPeriodGroups[0].key);
+    const groups =
+      historyModalTab === "SAKIT" ? historySickPeriodGroups : historyPeriodGroups;
+    if (groups.length > 0) {
+      setOpenHistoryPeriodKey(groups[0].key);
     } else {
       setOpenHistoryPeriodKey(null);
     }
-  }, [historyPeriodGroups]);
+  }, [historyModalTab, historyPeriodGroups, historySickPeriodGroups]);
   const [adjustTargetKaryawan, setAdjustTargetKaryawan] = useState<KaryawanCuti | null>(null);
   const [editingDirectCuti, setEditingDirectCuti] = useState<EditingDirectCuti | null>(null);
   const [deletingCutiId, setDeletingCutiId] = useState<string | null>(null);
@@ -336,13 +361,16 @@ export default function ApprovalCutiPage() {
   const fetchHistoryLeaves = async (kar: KaryawanCuti) => {
     setSelectedKaryawan(kar);
     setIsModalHistoryOpen(true);
+    setHistoryModalTab("CUTI");
     setHistoryLoading(true);
     setHistoryLeaves([]);
+    setHistorySickLeaves([]);
     setHistoryAdjustLogs([]);
     try {
-      const [res, logRes] = await Promise.all([
+      const [res, logRes, sickRes] = await Promise.all([
         fetch(`${baseUrl}/cuti?karyawan_id=${kar.id}&status=Disetujui`, { cache: "no-store" }),
         fetch(`${baseUrl}/cuti/hc-adjust?karyawan_id=${kar.id}`, { cache: "no-store" }),
+        fetch(`${baseUrl}/surat-sakit?karyawan_id=${kar.id}`, { cache: "no-store" }),
       ]);
       if (res.ok) {
         const data = await res.json();
@@ -351,6 +379,10 @@ export default function ApprovalCutiPage() {
       if (logRes.ok) {
         const logJson = await logRes.json();
         setHistoryAdjustLogs(Array.isArray(logJson.data) ? logJson.data : []);
+      }
+      if (sickRes.ok) {
+        const sickData = await sickRes.json();
+        setHistorySickLeaves(Array.isArray(sickData) ? sickData : []);
       }
     } catch (e) {
       console.error(e);
@@ -1688,18 +1720,224 @@ export default function ApprovalCutiPage() {
               {historyLoading ? (
                 <div className="py-16 flex flex-col items-center justify-center space-y-2">
                   <Loader2 className="w-8 h-8 text-[#0173b6] animate-spin" />
-                  <p className="text-xs font-bold text-slate-500">Memuat berkas riwayat cuti...</p>
+                  <p className="text-xs font-bold text-slate-500">Memuat berkas riwayat pegawai...</p>
                 </div>
               ) : (
                 <>
-                  {/* Bagian 1: Riwayat Cuti Disetujui Per Periode */}
+                  {/* Pilihan 3 Jenis Riwayat (daisyUI Tabs Box) */}
+                  <div
+                    role="tablist"
+                    className="tabs tabs-box bg-white border border-slate-200/90 p-1 rounded-2xl shadow-2xs flex flex-wrap gap-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      onClick={() => setHistoryModalTab("CUTI")}
+                      className={`tab flex-1 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 transition-all ${
+                        historyModalTab === "CUTI"
+                          ? "tab-active bg-[#0173b6] text-white"
+                          : "text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>Riwayat Cuti</span>
+                      <span
+                        className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                          historyModalTab === "CUTI"
+                            ? "bg-white/25 text-white"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {historyCutiTahunan.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      onClick={() => setHistoryModalTab("CUTI_KHUSUS")}
+                      className={`tab flex-1 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 transition-all ${
+                        historyModalTab === "CUTI_KHUSUS"
+                          ? "tab-active bg-[#05445e] text-white"
+                          : "text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>Riwayat Cuti Khusus</span>
+                      <span
+                        className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                          historyModalTab === "CUTI_KHUSUS"
+                            ? "bg-white/25 text-white"
+                            : "bg-cyan-50 text-cyan-800"
+                        }`}
+                      >
+                        {historyCutiKhusus.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      onClick={() => setHistoryModalTab("SAKIT")}
+                      className={`tab flex-1 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 transition-all ${
+                        historyModalTab === "SAKIT"
+                          ? "tab-active bg-rose-600 text-white"
+                          : "text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>Riwayat Sakit</span>
+                      <span
+                        className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                          historyModalTab === "SAKIT"
+                            ? "bg-white/25 text-white"
+                            : "bg-rose-50 text-rose-700"
+                        }`}
+                      >
+                        {historySickLeaves.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* TAB: RIWAYAT SAKIT */}
+                  {historyModalTab === "SAKIT" ? (
+                    <div className="space-y-3">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Riwayat Surat Sakit ({historySickLeaves.length})
+                      </h4>
+                      {historySickPeriodGroups.length === 0 ? (
+                        <div className="py-10 text-center text-slate-400 text-xs font-bold bg-white rounded-2xl border border-dashed border-slate-200">
+                          Belum ada riwayat surat sakit untuk pegawai ini.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {historySickPeriodGroups.map((period, pIdx) => {
+                            const isOpen = openHistoryPeriodKey === period.key;
+                            const totalDaysInPeriod = period.leaves.reduce(
+                              (acc, item) => acc + (Number(item.jumlah_hari) || 0),
+                              0
+                            );
+                            return (
+                              <div
+                                key={period.key}
+                                className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenHistoryPeriodKey((prev) =>
+                                      prev === period.key ? null : period.key
+                                    )
+                                  }
+                                  className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-extrabold text-[#05445e]">
+                                        {period.title}
+                                      </span>
+                                      {pIdx === 0 && (
+                                        <span className="badge badge-xs bg-rose-50 text-rose-700 border-rose-200 font-bold">
+                                          Terbaru
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                      {period.dateRangeLabel}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2.5 shrink-0">
+                                    <span className="badge badge-sm bg-rose-50 text-rose-700 border-rose-200 font-mono tabular-nums font-bold">
+                                      {period.leaves.length} Sakit • {totalDaysInPeriod} Hr
+                                    </span>
+                                    <ChevronDown
+                                      size={18}
+                                      className={`text-slate-400 transition-transform duration-200 ${
+                                        isOpen ? "rotate-180 text-rose-600" : ""
+                                      }`}
+                                    />
+                                  </div>
+                                </button>
+
+                                {isOpen && (
+                                  <div className="px-5 pb-5 pt-3 space-y-2.5 border-t border-slate-100">
+                                    {period.leaves.map((skd) => (
+                                      <div
+                                        key={skd.id}
+                                        className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                                      >
+                                        <div className="space-y-1 min-w-0">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span
+                                              className={`badge badge-sm text-[10px] font-bold ${
+                                                skd.status === "Disetujui" ||
+                                                skd.status === "Diverifikasi"
+                                                  ? "badge-success text-white"
+                                                  : skd.status?.includes("Menunggu")
+                                                  ? "badge-warning text-amber-900"
+                                                  : "badge-error text-white"
+                                              }`}
+                                            >
+                                              {skd.status}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                              {skd.jenis_faskes}
+                                            </span>
+                                          </div>
+                                          <p className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+                                            {new Date(skd.tanggal_mulai).toLocaleDateString("id-ID")} s/d{" "}
+                                            {new Date(skd.tanggal_selesai).toLocaleDateString("id-ID")}
+                                          </p>
+                                          <p className="text-xs text-slate-600">
+                                            {skd.nama_faskes} • dr. {skd.nama_dokter}
+                                          </p>
+                                          {skd.diagnosa && (
+                                            <p className="text-xs text-slate-500 italic">
+                                              Diagnosa: &quot;{skd.diagnosa}&quot;
+                                            </p>
+                                          )}
+                                          {skd.file_url && (
+                                            <a
+                                              href={skd.file_url}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0173b6] hover:underline pt-0.5"
+                                            >
+                                              <ExternalLink size={11} />
+                                              <span>Lihat Surat Sakit</span>
+                                            </a>
+                                          )}
+                                        </div>
+
+                                        <div className="px-3.5 py-2 bg-rose-50 border border-rose-100 rounded-xl text-center min-w-[74px] shrink-0">
+                                          <p className="text-base font-black text-rose-700 font-mono tabular-nums leading-none">
+                                            {skd.jumlah_hari}
+                                          </p>
+                                          <p className="text-[9px] font-bold text-rose-700 uppercase tracking-wider mt-1">
+                                            Hari Sakit
+                                          </p>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                  <>
+                  {/* Bagian 1: Riwayat Cuti Tahunan / Cuti Khusus Disetujui Per Periode */}
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Riwayat Cuti Disetujui ({historyLeaves.length})
+                      {historyModalTab === "CUTI_KHUSUS"
+                        ? `Riwayat Cuti Khusus Disetujui (${historyCutiKhusus.length})`
+                        : `Riwayat Cuti Tahunan Disetujui (${historyCutiTahunan.length})`}
                     </h4>
                     {historyPeriodGroups.length === 0 ? (
                       <div className="py-10 text-center text-slate-400 text-xs font-bold bg-white rounded-2xl border border-dashed border-slate-200">
-                        Belum ada riwayat cuti yang disetujui untuk pegawai ini.
+                        {historyModalTab === "CUTI_KHUSUS"
+                          ? "Belum ada riwayat cuti khusus yang disetujui untuk pegawai ini."
+                          : "Belum ada riwayat cuti tahunan yang disetujui untuk pegawai ini."}
                       </div>
                     ) : (
                       <div className="space-y-3">
@@ -1904,8 +2142,8 @@ export default function ApprovalCutiPage() {
                     )}
                   </div>
 
-                  {/* Bagian 2: Log Audit Penyesuaian Saldo & Input HC (Terpisah di Bawah) */}
-                  {historyAdjustLogs.length > 0 && (
+                  {/* Bagian 2: Log Audit Penyesuaian Saldo & Input HC (Terpisah di Bawah, Khusus Tab Riwayat Cuti) */}
+                  {historyModalTab === "CUTI" && historyAdjustLogs.length > 0 && (
                     <div className="space-y-2.5 pt-4 border-t border-slate-200/80">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Log Penyesuaian Saldo &amp; Input HC ({historyAdjustLogs.length})
@@ -1967,6 +2205,8 @@ export default function ApprovalCutiPage() {
                         })}
                       </div>
                     </div>
+                  )}
+                  </>
                   )}
                 </>
               )}
